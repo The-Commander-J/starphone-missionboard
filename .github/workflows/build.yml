@@ -1,0 +1,63 @@
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write  # builds of main publish the release ZIP
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: setup xmake
+        uses: xmake-io/github-action-setup-xmake@v1
+        with:
+          xmake-version: "latest"
+
+      - name: config
+        run: xmake config -y --mode=releasedbg --toolchain=msvc
+
+      - name: build
+        run: xmake build -y -vD StarPhoneMissionBoard
+
+      - name: package
+        shell: pwsh
+        run: |
+          $root = "out/Data/SFSE/Plugins"
+          New-Item -ItemType Directory -Force $root | Out-Null
+          Get-ChildItem build -Recurse -Include StarPhoneMissionBoard.dll,StarPhoneMissionBoard.pdb | Copy-Item -Destination $root
+          Get-ChildItem -Recurse out
+
+      - name: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: StarPhoneMissionBoard
+          path: out
+
+      - name: release (main branch)
+        # every build of main updates the release of the version in xmake.lua (the tag is made by the release)
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = (Select-String -Path xmake.lua -Pattern 'set_version\("([^"]+)"\)').Matches[0].Groups[1].Value
+          $tag = "v$version"
+          $zip = "StarPhoneMissionBoard-$tag.zip"
+          Get-ChildItem out -Recurse -Filter *.pdb | Remove-Item
+          Compress-Archive -Path out/Data -DestinationPath $zip
+          gh release view $tag --repo "${{ github.repository }}" *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $zip --clobber --repo "${{ github.repository }}"
+          } else {
+            gh release create $tag $zip --target "${{ github.sha }}" --title "StarPhone Mission Board $tag" --notes-file release-notes.md --repo "${{ github.repository }}"
+          }
+          if ($LASTEXITCODE -ne 0) { exit 1 }
