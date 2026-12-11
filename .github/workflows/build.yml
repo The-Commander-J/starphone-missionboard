@@ -61,3 +61,18 @@ jobs:
             gh release create $tag $zip --target "${{ github.sha }}" --title "StarPhone Mission Board $tag" --notes-file release-notes.md --repo "${{ github.repository }}"
           }
           if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: test build (other branches)
+        # every build of another branch replaces the pre-release "test-build" with its ZIP, so it can be downloaded without an Actions login
+        if: github.ref != 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = (Select-String -Path xmake.lua -Pattern 'set_version\("([^"]+)"\)').Matches[0].Groups[1].Value
+          $zip = "StarPhoneMissionBoard-v$version-test.zip"
+          Get-ChildItem out -Recurse -Filter *.pdb | Remove-Item
+          Compress-Archive -Force -Path out/Data -DestinationPath $zip
+          gh release delete test-build --yes --cleanup-tag --repo "${{ github.repository }}" 2>$null
+          gh release create test-build $zip --prerelease --target "${{ github.sha }}" --title "Test-Build $version (${{ github.ref_name }})" --notes "Test-Build vom Branch ${{ github.ref_name }}, Commit ${{ github.sha }}" --repo "${{ github.repository }}"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
