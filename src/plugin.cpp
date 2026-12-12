@@ -1,4 +1,4 @@
-// StarPhone Mission Board 0.0.3 (prototype): finds the mission board quests of the game and shows them on the
+// StarPhone Mission Board 0.0.4 (prototype): finds the mission board quests of the game and shows them on the
 // StarPhone Pro Max as a plain list page, so they can be compared in the game with the real mission board.
 //
 // What it reads (to be checked in the game; the log says what was found):
@@ -39,7 +39,7 @@
 
 namespace
 {
-	constexpr const char* kVersion = "0.0.3";
+	constexpr const char* kVersion = "0.0.4";
 	constexpr const char* kAppId = "missionboard";
 	constexpr const char* kIniPath = "Data\\SFSE\\Plugins\\StarPhoneMissionBoard.ini";
 
@@ -87,7 +87,7 @@ namespace
 		std::ofstream f(kIniPath, std::ios::binary);
 		f << "; StarPhone Mission Board " << kVersion << " (prototype)\n"
 		  << "[commands]\n"
-		  << "; console line to accept a mission; {quest} = editor ID of the mission quest (or its form ID)\n"
+		  << "; console line to accept a mission; {quest} = form ID of the mission quest (hex)\n"
 		  << "; several lines with ' | '\n"
 		  << "accept=" << g_config.accept << "\n"
 		  << "; second way to accept (test): {stage} = accept_stage\n"
@@ -472,7 +472,8 @@ namespace
 	{
 		const Quest* q = FindCandidate(a_id);
 		if (!q) return;
-		const std::string ref = q->edid.empty() ? Hex(q->id) : q->edid;
+		// the form ID: the console does not know every editor ID (Fleet Link: "FC_QUST_Manager not found")
+		const std::string ref = Hex(q->id);
 		std::string       cmd = a_setStage ? g_config.acceptStage : g_config.accept;
 		for (std::size_t p; (p = cmd.find("{quest}")) != std::string::npos;) cmd.replace(p, 7, ref);
 		for (std::size_t p; (p = cmd.find("{stage}")) != std::string::npos;) cmd.replace(p, 7, std::to_string(g_config.acceptStage_));

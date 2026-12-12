@@ -2,7 +2,7 @@
 
 Die Mission Boards von Starfield als App für die Starfield-Mod [StarPhone Pro Max](https://www.nexusmods.com/starfield/mods/18959).
 
-> Stand 0.0.3: **Prototyp zum Prüfen im Spiel.** Die App zeigt die Missions-Quests, die das Plugin findet, als einfache
+> Stand 0.0.4: **Prototyp zum Prüfen im Spiel.** Die App zeigt die Missions-Quests, die das Plugin findet, als einfache
 > Liste, damit man sie mit dem echten Board vergleichen kann. Eine eigene Oberfläche kommt erst, wenn das stimmt.
 
 ## Wie das Spiel Missionen anbietet (aus den Vanilla-Skripten)
@@ -37,7 +37,7 @@ Wird beim ersten Start geschrieben.
 
 | Schlüssel | Standard | |
 |---|---|---|
-| `accept` | `cqf {quest} "MissionQuestScript.MissionAccepted" 1` | Konsolenzeile zum Annehmen, `{quest}` = Editor-ID |
+| `accept` | `cqf {quest} "MissionQuestScript.MissionAccepted" 1` | Konsolenzeile zum Annehmen, `{quest}` = Form-ID (hex) |
 | `words` | `missionboard, mb_` | Teile von Editor-IDs, die Missionen kennzeichnen |
 | `skip` | `destinationfinder, getallplanets, mb_parent` | Hilfs-Quests, keine Missionen |
 | `accept_setstage` | `setstage {quest} {stage}` | zweiter Weg zum Annehmen (Test B) |
