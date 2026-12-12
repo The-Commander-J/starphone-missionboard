@@ -2,7 +2,7 @@
 
 Die Mission Boards von Starfield als App für die Starfield-Mod [StarPhone Pro Max](https://www.nexusmods.com/starfield/mods/18959).
 
-> Stand 0.0.2: **Prototyp zum Prüfen im Spiel.** Die App zeigt die Missions-Quests, die das Plugin findet, als einfache
+> Stand 0.0.3: **Prototyp zum Prüfen im Spiel.** Die App zeigt die Missions-Quests, die das Plugin findet, als einfache
 > Liste, damit man sie mit dem echten Board vergleichen kann. Eine eigene Oberfläche kommt erst, wenn das stimmt.
 
 ## Wie das Spiel Missionen anbietet (aus den Vanilla-Skripten)
@@ -20,7 +20,10 @@ Die Mission Boards von Starfield als App für die Starfield-Mod [StarPhone Pro M
 - Kandidaten: Editor-ID enthält ein Wort aus `[scan] words` (Standard `missionboard`, `mb_`), dazu laufende Quests
   desselben Questtyps.
 - Die Quests des Spielers vom Handy (`Fetch "quests"`): Ein laufender Kandidat dort gilt als angenommen, sonst als angeboten.
-- Stufen werden noch nicht gelesen (`TESQuest::IsStageDone` hat in CommonLibSF für diese Spielversion keine Adresse).
+- Stufe und Laufstatus aus dem Quest selbst: aktuelle Stufe = uint16 bei `0x328`, läuft = Bit 0 des Bytes bei `0x32A`
+  (gefunden mit den Rohdaten von 0.0.2; `QUEST_DATA` von CommonLibSF bei `0x108` ist in dieser Spielversion ein Zeiger,
+  `TESQuest::IsStageDone` hat keine Adresse).
+- **Auf dem Board**: läuft und steht auf `ready_stage` (5). **Angenommen**: im Questlog oder ab `accept_stage` (10).
 
 ## Seiten
 
@@ -37,7 +40,9 @@ Wird beim ersten Start geschrieben.
 | `accept` | `cqf {quest} "MissionQuestScript.MissionAccepted" 1` | Konsolenzeile zum Annehmen, `{quest}` = Editor-ID |
 | `words` | `missionboard, mb_` | Teile von Editor-IDs, die Missionen kennzeichnen |
 | `skip` | `destinationfinder, getallplanets, mb_parent` | Hilfs-Quests, keine Missionen |
-| `running_flag` | `0x0001` | Flag in QUEST_DATA für „läuft“ |
+| `accept_setstage` | `setstage {quest} {stage}` | zweiter Weg zum Annehmen (Test B) |
+| `stage_offset` / `running_offset` | `0x328` / `0x32A` | Stelle der Stufe / des Laufbits im Quest |
+| `ready_stage` / `accept_stage` | `5` / `10` | Stufen aus `MissionQuestScript` |
 
 Alles steht in `Documents\My Games\Starfield\SFSE\Logs\StarPhoneMissionBoard.log`.
 

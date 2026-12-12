@@ -1,4 +1,4 @@
-// StarPhone Mission Board 0.0.2 (prototype): finds the mission board quests of the game and shows them on the
+// StarPhone Mission Board 0.0.3 (prototype): finds the mission board quests of the game and shows them on the
 // StarPhone Pro Max as a plain list page, so they can be compared in the game with the real mission board.
 //
 // What it reads (to be checked in the game; the log says what was found):
@@ -6,9 +6,10 @@
 //   - mission quests: editor ID contains a word of [scan] words (MB_..., MissionBoard...) and none of [scan] skip
 //     (helpers such as MB_CargoDestinationFinder..., MB_Parent).
 //   - the player's quests from the phone (Fetch "quests"): a mission there counts as accepted.
-// 0.0.1 found the same QUEST_DATA flags and type for every quest (the CommonLibSF offset does not fit), and
-// TESQuest::IsStageDone has no address for this game version, so whether a mission is on the board is not read yet:
-// 0.0.2 writes the raw bytes of the mission quests to the log once, to find where the state is.
+//   - the state of a quest from its raw bytes (found with the dump of 0.0.2; [scan] in the INI can move them):
+//     current stage = uint16 at 0x328, running = bit 0 of the byte at 0x32A. The QUEST_DATA of CommonLibSF (0x108) is a
+//     pointer in this game version, and TESQuest::IsStageDone has no address.
+//   - on the board: running at the ready stage (MissionQuestScript.ReadyStage = 5), not yet at the accept stage (10).
 //
 // Accept (test): the console line [commands] accept from StarPhoneMissionBoard.ini, as the board does it
 // (MissionQuestScript.MissionAccepted(true)), run through Debug.ExecuteConsole as in Squad Link and Fleet Link.
@@ -38,7 +39,7 @@
 
 namespace
 {
-	constexpr const char* kVersion = "0.0.2";
+	constexpr const char* kVersion = "0.0.3";
 	constexpr const char* kAppId = "missionboard";
 	constexpr const char* kIniPath = "Data\\SFSE\\Plugins\\StarPhoneMissionBoard.ini";
 
@@ -61,7 +62,11 @@ namespace
 		std::string              accept = "cqf {quest} \"MissionQuestScript.MissionAccepted\" 1";
 		std::vector<std::string> words = { "missionboard", "mb_" };  // lower case, part of the editor ID
 		std::vector<std::string> skip = { "destinationfinder", "getallplanets", "mb_parent" };  // helpers, not missions
-		std::uint16_t            runningFlag = 0x0001;             // QUEST_DATA flag for a running quest (as in Skyrim / Fallout 4)
+		std::string              acceptStage = "setstage {quest} {stage}";  // second way to accept, for the test
+		std::uint32_t            stageOffset = 0x328;  // uint16: current stage
+		std::uint32_t            runningOffset = 0x32A;  // byte, bit 0: running
+		int                      readyStage = 5;    // MissionQuestScript.ReadyStage
+		int                      acceptStage_ = 10;  // MissionQuestScript.AcceptStage
 	} g_config;
 
 	std::string Lower(std::string a_s)
@@ -84,14 +89,20 @@ namespace
 		  << "[commands]\n"
 		  << "; console line to accept a mission; {quest} = editor ID of the mission quest (or its form ID)\n"
 		  << "; several lines with ' | '\n"
-		  << "accept=" << g_config.accept << "\n\n"
+		  << "accept=" << g_config.accept << "\n"
+		  << "; second way to accept (test): {stage} = accept_stage\n"
+		  << "accept_setstage=" << g_config.acceptStage << "\n\n"
 		  << "[scan]\n"
 		  << "; parts of editor IDs that mark mission quests (comma separated, any case)\n"
 		  << "words=missionboard, mb_\n"
 		  << "; parts of editor IDs that are helpers, not missions\n"
 		  << "skip=destinationfinder, getallplanets, mb_parent\n"
-		  << "; flag in QUEST_DATA that means 'running' (hex)\n"
-		  << "running_flag=0x0001\n";
+		  << "; where a quest keeps its current stage (uint16) and its running bit (byte, bit 0)\n"
+		  << "stage_offset=0x328\n"
+		  << "running_offset=0x32A\n"
+		  << "; MissionQuestScript: ReadyStage (on the board) and AcceptStage (accepted)\n"
+		  << "ready_stage=5\n"
+		  << "accept_stage=10\n";
 	}
 
 	void ReadIni()
@@ -120,9 +131,16 @@ namespace
 			if (key == "accept" && !val.empty()) g_config.accept = val;
 			else if (key == "words") list(g_config.words);
 			else if (key == "skip") list(g_config.skip);
-			else if (key == "running_flag") g_config.runningFlag = std::uint16_t(std::strtoul(val.c_str(), nullptr, 0));
+			else if (key == "accept_setstage" && !val.empty()) g_config.acceptStage = val;
+			else if (key == "stage_offset") g_config.stageOffset = std::uint32_t(std::strtoul(val.c_str(), nullptr, 0));
+			else if (key == "running_offset") g_config.runningOffset = std::uint32_t(std::strtoul(val.c_str(), nullptr, 0));
+			else if (key == "ready_stage") g_config.readyStage = std::atoi(val.c_str());
+			else if (key == "accept_stage") g_config.acceptStage_ = std::atoi(val.c_str());
 		}
-		REX::INFO("ini: accept '{}', {} words, running flag {:04X}", g_config.accept, g_config.words.size(), g_config.runningFlag);
+		g_config.stageOffset = std::min<std::uint32_t>(g_config.stageOffset, 0x400);
+		g_config.runningOffset = std::min<std::uint32_t>(g_config.runningOffset, 0x400);
+		REX::INFO("ini: accept '{}' / '{}', {} words, stage at {:X}, running at {:X}, ready {} accept {}", g_config.accept, g_config.acceptStage,
+			g_config.words.size(), g_config.stageOffset, g_config.runningOffset, g_config.readyStage, g_config.acceptStage_);
 	}
 
 	void RunConsole(const std::string& a_line)
@@ -139,10 +157,10 @@ namespace
 	{
 		std::uint32_t id = 0;
 		std::string   edid, name;
-		std::uint8_t  type = 0;
-		std::uint16_t flags = 0;
+		std::uint16_t stage = 0;
+		std::uint8_t  runByte = 0;
 		bool          byName = false;  // editor ID names a mission
-		bool          running() const { return (flags & g_config.runningFlag) != 0; }
+		bool          running() const { return (runByte & 1) != 0; }
 	};
 
 	std::vector<Quest>      g_quests;      // every quest (last scan)
@@ -200,6 +218,8 @@ namespace
 		return "?";
 	}
 
+	bool g_dumpNext = true;  // raw bytes of the mission quests into the log at the next scan (once per game start, or asked)
+
 	constexpr std::size_t kRawStart = 0x38, kRawEnd = 0x340;  // TESQuest after the form header, up to startEventData
 
 	void LogRaw(const std::vector<std::pair<std::string, std::vector<std::uint8_t>>>& a_raw)
@@ -255,7 +275,7 @@ namespace
 
 		// 0.0.1 showed the same QUEST_DATA flags (0199) and type (0) for every quest: the offset does not fit this game
 		// version. Once per game start, the raw bytes of the mission quests go to the log to find where the state is.
-		static bool dumped = false;
+		const bool dump = g_dumpNext;
 		std::vector<std::pair<std::string, std::vector<std::uint8_t>>> raw;
 		for (auto* q : found) {
 			Quest out;
@@ -266,12 +286,13 @@ namespace
                 auto*       full = starfield_cast<RE::TESFullName*>(q);
                 const char* n = full ? full->GetFullName() : nullptr;
                 out.name = n ? n : "";
-                out.type = q->data.questType;
-                out.flags = q->data.flags;
+                const auto* b = reinterpret_cast<const std::uint8_t*>(q);
+                out.stage = *reinterpret_cast<const std::uint16_t*>(b + g_config.stageOffset);
+                out.runByte = b[g_config.runningOffset];
 			};
 			if (!Guard("quest", read)) continue;
 			out.byName = IsMissionName(out.edid) && !IsHelper(out.edid);
-			if (!dumped && IsMissionName(out.edid)) {
+			if (dump && IsMissionName(out.edid)) {
 				std::vector<std::uint8_t> bytes(kRawEnd - kRawStart);
 				auto copy = [&]() { std::memcpy(bytes.data(), reinterpret_cast<const std::uint8_t*>(q) + kRawStart, bytes.size()); };
 				if (Guard("raw", copy)) raw.emplace_back(std::format("{:08X} {}", out.id, out.edid), std::move(bytes));
@@ -279,8 +300,8 @@ namespace
 			g_quests.push_back(std::move(out));
 		}
 
-		if (!dumped && !raw.empty()) {
-			dumped = true;
+		if (dump && !raw.empty()) {
+			g_dumpNext = false;
 			LogRaw(raw);
 		}
 
@@ -325,17 +346,30 @@ namespace
 		REX::INFO("phone quests: {} form IDs", g_playerQuests.size());
 	}
 
+	bool InLog(const Quest& q) { return g_playerQuests.count(q.id) != 0; }
+
+	// 0 on the board, 1 accepted, 2 neither (not running, waiting for a start, or done)
+	int State(const Quest& q)
+	{
+		if (InLog(q)) return 1;
+		if (!q.running()) return 2;
+		if (q.stage >= g_config.readyStage && q.stage < g_config.acceptStage_) return 0;
+		if (q.stage >= g_config.acceptStage_ && q.stage < 100) return 1;
+		return 2;
+	}
+
 	void LogCandidates()
 	{
 		REX::INFO("mission candidates ({}):", g_candidates.size());
 		for (const auto& q : g_candidates)
-			REX::INFO("  {:08X} {:<40} type {:3} flags {:04X} {} {} {} name '{}'", q.id, q.edid, int(q.type), q.flags, q.running() ? "RUN" : "---",
-				g_playerQuests.count(q.id) ? "PLAYER" : "      ", Kind(q.edid), q.name);
+			REX::INFO("  {:08X} {:<40} stage {:3} {} {} {} {} name '{}'", q.id, q.edid, q.stage, q.running() ? "RUN" : "---",
+				InLog(q) ? "LOG" : "   ", State(q) == 0 ? "BOARD" : State(q) == 1 ? "ACCEPTED" : "", Kind(q.edid), q.name);
 	}
 
 	// ---- pages ----
 
-	std::string g_page = "home";  // "home" or "q:<id>"
+	std::string   g_page = "home";  // "home" or "q:<id>"
+	std::uint32_t g_lastAccept = 0;  // the quest of the last accept test
 
 	constexpr int kMaxLinks = 60;  // 0.0.1 sent 3487 links in one page and the game stopped
 
@@ -363,32 +397,32 @@ namespace
 	void ShowHome(bool)
 	{
 		json blocks = json::array();
-		int accepted = 0;
-		for (const auto& q : g_candidates) accepted += g_playerQuests.count(q.id) ? 1 : 0;
-		blocks.push_back({ { "kv", { "Gefunden", std::format("{} Missions-Quests", g_candidates.size()) } } });
-		blocks.push_back({ { "kv", { "Im Questlog", std::to_string(accepted) } } });
-		blocks.push_back({ { "note", "Ob eine Mission gerade auf dem Board steht, kann 0.0.2 noch nicht lesen." } });
+		int count[3] = { 0, 0, 0 };
+		for (const auto& q : g_candidates) ++count[State(q)];
+		blocks.push_back({ { "kv", { "Auf dem Board", std::to_string(count[0]) } } });
+		blocks.push_back({ { "kv", { "Angenommen", std::to_string(count[1]) } } });
+		blocks.push_back({ { "note", std::format("{} weitere Missions-Quests laufen nicht oder sind fertig (im Log).", count[2]) } });
 		if (!g_fault.empty()) blocks.push_back({ { "note", "Lesefehler: " + g_fault + " (siehe Log)" } });
 
 		auto section = [&](const char* a_head, int a_mode) {
 			int shown = 0, more = 0;
 			for (const auto& q : g_candidates) {
-				const int mode = g_playerQuests.count(q.id) ? 1 : 0;
-				if (mode != a_mode) continue;
+				if (State(q) != a_mode) continue;
 				if (shown >= kMaxLinks) {
 					++more;
 					continue;
 				}
 				if (!shown) blocks.push_back({ { "h", a_head } });
 				++shown;
-				blocks.push_back({ { "link", Title(q) }, { "to", "q:" + Hex(q.id) }, { "sub", std::format("{} · {}", Kind(q.edid), q.edid) } });
+				blocks.push_back({ { "link", Title(q) }, { "to", "q:" + Hex(q.id) }, { "sub", std::format("{} · {} · Stufe {}", Kind(q.edid), q.edid, q.stage) } });
 			}
 			if (more) blocks.push_back({ { "note", std::format("+ {} weitere (im Log)", more) } });
 		};
-		section("Angenommen (im Questlog)", 1);
-		section("Missions-Quests", 0);
+		section("Angenommen", 1);
+		section("Auf dem Board (läuft, Stufe 5)", 0);
 		blocks.push_back({ { "hr", true } });
 		blocks.push_back({ { "link", "Neu einlesen" }, { "to", "refresh" } });
+		blocks.push_back({ { "link", "Rohdaten ins Log" }, { "to", "rawdump" }, { "sub", "zum Vergleich vor und nach dem Annehmen" } });
 		blocks.push_back({ { "note", std::format("Prototyp {}. Log: Documents\\My Games\\Starfield\\SFSE\\Logs\\StarPhoneMissionBoard.log", kVersion) } });
 
 		json page = { { "id", "home" }, { "title", "Mission Board (Test)" }, { "blocks", blocks } };
@@ -405,9 +439,15 @@ namespace
 		blocks.push_back({ { "kv", { "Art (geraten)", Kind(q->edid) } } });
 		blocks.push_back({ { "kv", { "Editor-ID", q->edid } } });
 		blocks.push_back({ { "kv", { "Form-ID", Hex(q->id) } } });
-		blocks.push_back({ { "kv", { "Im Questlog", g_playerQuests.count(q->id) ? "ja" : "nein" } } });
-		if (!g_playerQuests.count(q->id))
-			blocks.push_back({ { "link", "Annehmen (Test)" }, { "to", "accept:" + Hex(q->id) }, { "sub", "führt die Zeile accept aus der INI aus" } });
+		blocks.push_back({ { "kv", { "Stufe", std::to_string(q->stage) } } });
+		blocks.push_back({ { "kv", { "Läuft", q->running() ? "ja" : "nein" } } });
+		blocks.push_back({ { "kv", { "Im Questlog", InLog(*q) ? "ja" : "nein" } } });
+		if (State(*q) == 0) {
+			blocks.push_back({ { "link", "Annehmen: Funktion (Test A)" }, { "to", "accept:" + Hex(q->id) }, { "sub", "MissionAccepted(true) per cqf" } });
+			blocks.push_back({ { "link", "Annehmen: SetStage (Test B)" }, { "to", "acceptstage:" + Hex(q->id) },
+				{ "sub", std::format("setstage auf {}", g_config.acceptStage_) } });
+		} else if (!q->running())
+			blocks.push_back({ { "note", "Läuft nicht: steht nicht auf dem Board, Annehmen nicht möglich." } });
 		blocks.push_back({ { "link", "Ziele vom Handy ins Log" }, { "to", "objectives:" + Hex(q->id) }, { "sub", "Fetch quest:<id>" } });
 		blocks.push_back({ { "link", "Zurück" }, { "to", "home" } });
 		json page = { { "id", "q" + Hex(q->id) }, { "title", "Mission Board (Test)" }, { "back", "home" }, { "anim", "push" }, { "blocks", blocks } };
@@ -428,14 +468,16 @@ namespace
 		REX::INFO("refresh done");
 	}
 
-	void Accept(std::uint32_t a_id)
+	void Accept(std::uint32_t a_id, bool a_setStage)
 	{
 		const Quest* q = FindCandidate(a_id);
 		if (!q) return;
 		const std::string ref = q->edid.empty() ? Hex(q->id) : q->edid;
-		std::string       cmd = g_config.accept;
+		std::string       cmd = a_setStage ? g_config.acceptStage : g_config.accept;
 		for (std::size_t p; (p = cmd.find("{quest}")) != std::string::npos;) cmd.replace(p, 7, ref);
-		REX::INFO("accept {:08X} '{}'", q->id, q->edid);
+		for (std::size_t p; (p = cmd.find("{stage}")) != std::string::npos;) cmd.replace(p, 7, std::to_string(g_config.acceptStage_));
+		REX::INFO("accept {:08X} '{}' ({}), stage before {} running {}", q->id, q->edid, a_setStage ? "setstage" : "function", q->stage, int(q->running()));
+		g_lastAccept = q->id;
 		std::size_t start = 0;
 		while (start <= cmd.size()) {
 			const auto bar = cmd.find(" | ", start);
@@ -444,6 +486,13 @@ namespace
 			start = bar + 3;
 		}
 		if (HAS(SetTimer)) g_api->SetTimer(g_app, "after-accept", 1500, 0);
+	}
+
+	// after an accept: the stage of that quest now
+	void LogAfterAccept()
+	{
+		if (const Quest* q = FindCandidate(g_lastAccept))
+			REX::INFO("after accept {:08X} '{}': stage {} running {} in quest log {}", q->id, q->edid, q->stage, int(q->running()), int(InLog(*q)));
 	}
 
 	int32_t OnEvent(void*, const StarPhoneEvent* a_ev)
@@ -469,13 +518,22 @@ namespace
 			}
 			break;
 		case STARPHONE_EVENT_TIMER:
-			if (target == "after-accept") Refresh();
+			if (target == "after-accept") {
+				Refresh();
+				LogAfterAccept();
+			}
 			break;
 		case STARPHONE_EVENT_LINK:
 			if (target == "home") ShowHome(false);
 			else if (target == "refresh") Refresh();
 			else if (target.rfind("q:", 0) == 0) ShowQuest(std::uint32_t(std::strtoul(target.c_str() + 2, nullptr, 16)));
-			else if (target.rfind("accept:", 0) == 0) Accept(std::uint32_t(std::strtoul(target.c_str() + 7, nullptr, 16)));
+			else if (target.rfind("accept:", 0) == 0) Accept(std::uint32_t(std::strtoul(target.c_str() + 7, nullptr, 16)), false);
+			else if (target.rfind("acceptstage:", 0) == 0) Accept(std::uint32_t(std::strtoul(target.c_str() + 12, nullptr, 16)), true);
+			else if (target == "rawdump") {
+				g_dumpNext = true;
+				Refresh();
+				if (HAS(Notify)) g_api->Notify(g_app, "Mission Board", "Rohdaten stehen im Log.");
+			}
 			else if (target.rfind("objectives:", 0) == 0 && HAS(Fetch)) {
 				const auto id = target.substr(11);
 				// the id format of "quest:<id>" is not documented: try hex and decimal

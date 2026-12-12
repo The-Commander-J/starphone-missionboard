@@ -1,8 +1,8 @@
-StarPhone Mission Board 0.0.2 (Prototyp): listet die Missions-Quests des Spiels auf dem StarPhone Pro Max, zum Vergleich mit dem echten Mission Board.
+StarPhone Mission Board 0.0.3 (Prototyp): listet die Missionen des Spiels auf dem StarPhone Pro Max, zum Vergleich mit dem echten Mission Board.
 
-- Übersicht: Missions-Quests (MB_...) mit Art und Editor-ID, höchstens 60 pro Abschnitt (0.0.1 stürzte mit 3487 Einträgen ab)
-- Rohdaten der Missions-Quests einmal ins Log, um den Laufstatus zu finden
-- Missionsseite mit Annehmen (Test) über eine Konsolenzeile aus der INI
-- Ausführliches Log zum Auswerten
+- Liest die aktuelle Stufe und ob ein Quest läuft (Stellen im Speicher aus den Rohdaten von 0.0.2 gefunden)
+- Auf dem Board = läuft und steht auf Stufe 5; Angenommen = im Questlog oder ab Stufe 10
+- Zwei Annehmen-Tests: Funktion MissionAccepted (A) und SetStage 10 (B); das Log zeigt die Stufe danach
+- Rohdaten ins Log auf Knopfdruck, zum Vergleich vor und nach dem Annehmen
 
 Installation: ZIP in den Starfield-Ordner entpacken oder mit MO2 / Vortex installieren.
