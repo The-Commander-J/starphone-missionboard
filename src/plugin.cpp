@@ -1,4 +1,4 @@
-// StarPhone Mission Board 0.0.4 (prototype): finds the mission board quests of the game and shows them on the
+// StarPhone Mission Board 0.0.5 (prototype): finds the mission board quests of the game and shows them on the
 // StarPhone Pro Max as a plain list page, so they can be compared in the game with the real mission board.
 //
 // What it reads (to be checked in the game; the log says what was found):
@@ -9,7 +9,9 @@
 //   - the state of a quest from its raw bytes (found with the dump of 0.0.2; [scan] in the INI can move them):
 //     current stage = uint16 at 0x328, running = bit 0 of the byte at 0x32A. The QUEST_DATA of CommonLibSF (0x108) is a
 //     pointer in this game version, and TESQuest::IsStageDone has no address.
-//   - on the board: running at the ready stage (MissionQuestScript.ReadyStage = 5), not yet at the accept stage (10).
+//   - on the board: running at the ready stage (MissionQuestScript.ReadyStage = 5), not yet at the accept stage (10),
+//     and filled: the pointer at 0x32C is set. In the test of 0.0.4 about 60 mission quests ran at stage 5, but only
+//     the 13 with that pointer took setstage 10 (MB_Bounty03_FCR02 did, MB_Bounty01Far / 02Local did not).
 //
 // Accept (test): the console line [commands] accept from StarPhoneMissionBoard.ini, as the board does it
 // (MissionQuestScript.MissionAccepted(true)), run through Debug.ExecuteConsole as in Squad Link and Fleet Link.
@@ -39,7 +41,7 @@
 
 namespace
 {
-	constexpr const char* kVersion = "0.0.4";
+	constexpr const char* kVersion = "0.0.5";
 	constexpr const char* kAppId = "missionboard";
 	constexpr const char* kIniPath = "Data\\SFSE\\Plugins\\StarPhoneMissionBoard.ini";
 
@@ -65,6 +67,7 @@ namespace
 		std::string              acceptStage = "setstage {quest} {stage}";  // second way to accept, for the test
 		std::uint32_t            stageOffset = 0x328;  // uint16: current stage
 		std::uint32_t            runningOffset = 0x32A;  // byte, bit 0: running
+		std::uint32_t            dataOffset = 0x32C;     // pointer, set once the mission is filled (ready for the board)
 		int                      readyStage = 5;    // MissionQuestScript.ReadyStage
 		int                      acceptStage_ = 10;  // MissionQuestScript.AcceptStage
 	} g_config;
@@ -100,6 +103,8 @@ namespace
 		  << "; where a quest keeps its current stage (uint16) and its running bit (byte, bit 0)\n"
 		  << "stage_offset=0x328\n"
 		  << "running_offset=0x32A\n"
+		  << "; a pointer that is set once a mission is filled and can be taken (0 = do not check)\n"
+		  << "data_offset=0x32C\n"
 		  << "; MissionQuestScript: ReadyStage (on the board) and AcceptStage (accepted)\n"
 		  << "ready_stage=5\n"
 		  << "accept_stage=10\n";
@@ -134,11 +139,13 @@ namespace
 			else if (key == "accept_setstage" && !val.empty()) g_config.acceptStage = val;
 			else if (key == "stage_offset") g_config.stageOffset = std::uint32_t(std::strtoul(val.c_str(), nullptr, 0));
 			else if (key == "running_offset") g_config.runningOffset = std::uint32_t(std::strtoul(val.c_str(), nullptr, 0));
+			else if (key == "data_offset") g_config.dataOffset = std::uint32_t(std::strtoul(val.c_str(), nullptr, 0));
 			else if (key == "ready_stage") g_config.readyStage = std::atoi(val.c_str());
 			else if (key == "accept_stage") g_config.acceptStage_ = std::atoi(val.c_str());
 		}
 		g_config.stageOffset = std::min<std::uint32_t>(g_config.stageOffset, 0x400);
 		g_config.runningOffset = std::min<std::uint32_t>(g_config.runningOffset, 0x400);
+		g_config.dataOffset = std::min<std::uint32_t>(g_config.dataOffset, 0x400);
 		REX::INFO("ini: accept '{}' / '{}', {} words, stage at {:X}, running at {:X}, ready {} accept {}", g_config.accept, g_config.acceptStage,
 			g_config.words.size(), g_config.stageOffset, g_config.runningOffset, g_config.readyStage, g_config.acceptStage_);
 	}
@@ -159,6 +166,7 @@ namespace
 		std::string   edid, name;
 		std::uint16_t stage = 0;
 		std::uint8_t  runByte = 0;
+		bool          filled = false;  // pointer at dataOffset set
 		bool          byName = false;  // editor ID names a mission
 		bool          running() const { return (runByte & 1) != 0; }
 	};
@@ -289,6 +297,7 @@ namespace
                 const auto* b = reinterpret_cast<const std::uint8_t*>(q);
                 out.stage = *reinterpret_cast<const std::uint16_t*>(b + g_config.stageOffset);
                 out.runByte = b[g_config.runningOffset];
+                out.filled = !g_config.dataOffset || *reinterpret_cast<const std::uint64_t*>(b + g_config.dataOffset) != 0;
 			};
 			if (!Guard("quest", read)) continue;
 			out.byName = IsMissionName(out.edid) && !IsHelper(out.edid);
@@ -353,7 +362,7 @@ namespace
 	{
 		if (InLog(q)) return 1;
 		if (!q.running()) return 2;
-		if (q.stage >= g_config.readyStage && q.stage < g_config.acceptStage_) return 0;
+		if (q.stage >= g_config.readyStage && q.stage < g_config.acceptStage_) return q.filled ? 0 : 2;
 		if (q.stage >= g_config.acceptStage_ && q.stage < 100) return 1;
 		return 2;
 	}
@@ -362,7 +371,7 @@ namespace
 	{
 		REX::INFO("mission candidates ({}):", g_candidates.size());
 		for (const auto& q : g_candidates)
-			REX::INFO("  {:08X} {:<40} stage {:3} {} {} {} {} name '{}'", q.id, q.edid, q.stage, q.running() ? "RUN" : "---",
+			REX::INFO("  {:08X} {:<40} stage {:3} {} {} {} {} {} name '{}'", q.id, q.edid, q.stage, q.running() ? "RUN" : "---", q.filled ? "FILLED" : "      ",
 				InLog(q) ? "LOG" : "   ", State(q) == 0 ? "BOARD" : State(q) == 1 ? "ACCEPTED" : "", Kind(q.edid), q.name);
 	}
 
@@ -401,7 +410,7 @@ namespace
 		for (const auto& q : g_candidates) ++count[State(q)];
 		blocks.push_back({ { "kv", { "Auf dem Board", std::to_string(count[0]) } } });
 		blocks.push_back({ { "kv", { "Angenommen", std::to_string(count[1]) } } });
-		blocks.push_back({ { "note", std::format("{} weitere Missions-Quests laufen nicht oder sind fertig (im Log).", count[2]) } });
+		blocks.push_back({ { "note", std::format("{} weitere Missions-Quests sind nicht befüllt, laufen nicht oder sind fertig (im Log).", count[2]) } });
 		if (!g_fault.empty()) blocks.push_back({ { "note", "Lesefehler: " + g_fault + " (siehe Log)" } });
 
 		auto section = [&](const char* a_head, int a_mode) {
@@ -419,7 +428,7 @@ namespace
 			if (more) blocks.push_back({ { "note", std::format("+ {} weitere (im Log)", more) } });
 		};
 		section("Angenommen", 1);
-		section("Auf dem Board (läuft, Stufe 5)", 0);
+		section("Auf dem Board", 0);
 		blocks.push_back({ { "hr", true } });
 		blocks.push_back({ { "link", "Neu einlesen" }, { "to", "refresh" } });
 		blocks.push_back({ { "link", "Rohdaten ins Log" }, { "to", "rawdump" }, { "sub", "zum Vergleich vor und nach dem Annehmen" } });
@@ -441,11 +450,11 @@ namespace
 		blocks.push_back({ { "kv", { "Form-ID", Hex(q->id) } } });
 		blocks.push_back({ { "kv", { "Stufe", std::to_string(q->stage) } } });
 		blocks.push_back({ { "kv", { "Läuft", q->running() ? "ja" : "nein" } } });
+		blocks.push_back({ { "kv", { "Befüllt", q->filled ? "ja" : "nein" } } });
 		blocks.push_back({ { "kv", { "Im Questlog", InLog(*q) ? "ja" : "nein" } } });
 		if (State(*q) == 0) {
-			blocks.push_back({ { "link", "Annehmen: Funktion (Test A)" }, { "to", "accept:" + Hex(q->id) }, { "sub", "MissionAccepted(true) per cqf" } });
-			blocks.push_back({ { "link", "Annehmen: SetStage (Test B)" }, { "to", "acceptstage:" + Hex(q->id) },
-				{ "sub", std::format("setstage auf {}", g_config.acceptStage_) } });
+			blocks.push_back({ { "link", "Annehmen" }, { "to", "acceptstage:" + Hex(q->id) }, { "sub", std::format("setstage auf {}", g_config.acceptStage_) } });
+			blocks.push_back({ { "link", "Annehmen über die Funktion (Test)" }, { "to", "accept:" + Hex(q->id) }, { "sub", "MissionAccepted(true) per cqf" } });
 		} else if (!q->running())
 			blocks.push_back({ { "note", "Läuft nicht: steht nicht auf dem Board, Annehmen nicht möglich." } });
 		blocks.push_back({ { "link", "Ziele vom Handy ins Log" }, { "to", "objectives:" + Hex(q->id) }, { "sub", "Fetch quest:<id>" } });

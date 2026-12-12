@@ -2,7 +2,7 @@
 
 Die Mission Boards von Starfield als App für die Starfield-Mod [StarPhone Pro Max](https://www.nexusmods.com/starfield/mods/18959).
 
-> Stand 0.0.4: **Prototyp zum Prüfen im Spiel.** Die App zeigt die Missions-Quests, die das Plugin findet, als einfache
+> Stand 0.0.5: **Prototyp zum Prüfen im Spiel.** Die App zeigt die Missions-Quests, die das Plugin findet, als einfache
 > Liste, damit man sie mit dem echten Board vergleichen kann. Eine eigene Oberfläche kommt erst, wenn das stimmt.
 
 ## Wie das Spiel Missionen anbietet (aus den Vanilla-Skripten)
@@ -23,7 +23,10 @@ Die Mission Boards von Starfield als App für die Starfield-Mod [StarPhone Pro M
 - Stufe und Laufstatus aus dem Quest selbst: aktuelle Stufe = uint16 bei `0x328`, läuft = Bit 0 des Bytes bei `0x32A`
   (gefunden mit den Rohdaten von 0.0.2; `QUEST_DATA` von CommonLibSF bei `0x108` ist in dieser Spielversion ein Zeiger,
   `TESQuest::IsStageDone` hat keine Adresse).
-- **Auf dem Board**: läuft und steht auf `ready_stage` (5). **Angenommen**: im Questlog oder ab `accept_stage` (10).
+- **Auf dem Board**: läuft, steht auf `ready_stage` (5) und ist befüllt (Zeiger bei `0x32C` gesetzt). Im Test liefen etwa
+  60 Missions-Quests auf Stufe 5, aber nur die 13 befüllten ließen sich annehmen. **Angenommen**: im Questlog oder ab
+  `accept_stage` (10).
+- **Annehmen**: `setstage <Form-ID> 10` (im Test bestätigt: Mission im Questlog). Der Funktionsaufruf bleibt als Test.
 
 ## Seiten
 
@@ -42,6 +45,7 @@ Wird beim ersten Start geschrieben.
 | `skip` | `destinationfinder, getallplanets, mb_parent` | Hilfs-Quests, keine Missionen |
 | `accept_setstage` | `setstage {quest} {stage}` | zweiter Weg zum Annehmen (Test B) |
 | `stage_offset` / `running_offset` | `0x328` / `0x32A` | Stelle der Stufe / des Laufbits im Quest |
+| `data_offset` | `0x32C` | Zeiger, gesetzt wenn die Mission befüllt ist (0 = nicht prüfen) |
 | `ready_stage` / `accept_stage` | `5` / `10` | Stufen aus `MissionQuestScript` |
 
 Alles steht in `Documents\My Games\Starfield\SFSE\Logs\StarPhoneMissionBoard.log`.
