@@ -2,7 +2,7 @@
 
 Die Mission Boards von Starfield als App für die Starfield-Mod [StarPhone Pro Max](https://www.nexusmods.com/starfield/mods/18959).
 
-> Stand 0.0.7: **Prototyp zum Prüfen im Spiel.** Die App zeigt die Missions-Quests, die das Plugin findet, als einfache
+> Stand 0.0.8: **Prototyp zum Prüfen im Spiel.** Die App zeigt die Missions-Quests, die das Plugin findet, als einfache
 > Liste, damit man sie mit dem echten Board vergleichen kann. Eine eigene Oberfläche kommt erst, wenn das stimmt.
 
 ## Wie das Spiel Missionen anbietet (aus den Vanilla-Skripten)
@@ -30,6 +30,13 @@ Die Mission Boards von Starfield als App für die Starfield-Mod [StarPhone Pro M
   Quests, bei DLC-Kopfgeldern 100). Bewegt sich die Stufe nicht, folgt `setstage <Form-ID> 10`. Test 0.0.6: 7 von 8 angenommen,
   der eine Fehlschlag war ein DLC-Kopfgeld nur per setstage.
 
+## Abholen
+
+Im Spiel kommen Fracht und Passagiere beim Annehmen am Terminal sofort an Bord, einen Abholort gibt es nicht. Damit es
+logisch bleibt, bietet die App Missionen aus `[scan] pickup` (Fracht, Passagiere, Schmuggel) nur an, wenn du an einem
+Abholort bist: Dein Ort oder einer seiner übergeordneten Orte hat ein Schlüsselwort aus `[scan] pickup_places`
+(Siedlung, Station). Sonst nennt die Übersicht nur ihre Zahl.
+
 ## Seiten
 
 - **Übersicht**: Zahlen, dann *Angeboten* und *Angenommen*, jede Mission mit geratener Art, Editor-ID, Questtyp, Flags.
@@ -47,6 +54,8 @@ Wird beim ersten Start geschrieben.
 | `skip` | `destinationfinder, getallplanets, mb_parent` | Hilfs-Quests, keine Missionen |
 | `accept_setstage` | `setstage {quest} {stage}` | zweiter Weg zum Annehmen (Test B) |
 | `stage_offset` / `running_offset` | `0x328` / `0x32A` | Stelle der Stufe / des Laufbits im Quest |
+| `pickup` | `cargo, passenger, smuggle` | Missionen mit etwas zum Abholen |
+| `pickup_places` | `LocTypeSettlement, LocTypeStarstation, LocTypeSpaceport, LocTypeCity` | Orts-Schlüsselwörter der Abholorte |
 | `filled_offset` | `0x330` | Zeiger, gesetzt wenn die Mission befüllt ist (0 = nicht prüfen) |
 | `ready_stage` / `accept_stage` | `5` / `10` | Stufen aus `MissionQuestScript` |
 
