@@ -1,4 +1,4 @@
-// StarPhone Mission Board 0.0.6 (prototype): finds the mission board quests of the game and shows them on the
+// StarPhone Mission Board 0.0.7 (prototype): finds the mission board quests of the game and shows them on the
 // StarPhone Pro Max as a plain list page, so they can be compared in the game with the real mission board.
 //
 // What it reads (to be checked in the game; the log says what was found):
@@ -41,7 +41,7 @@
 
 namespace
 {
-	constexpr const char* kVersion = "0.0.6";
+	constexpr const char* kVersion = "0.0.7";
 	constexpr const char* kAppId = "missionboard";
 	constexpr const char* kIniPath = "Data\\SFSE\\Plugins\\StarPhoneMissionBoard.ini";
 
@@ -378,7 +378,9 @@ namespace
 	// ---- pages ----
 
 	std::string   g_page = "home";  // "home" or "q:<id>"
-	std::uint32_t g_lastAccept = 0;  // the quest of the last accept test
+	std::uint32_t g_lastAccept = 0;
+	std::uint16_t g_lastAcceptStage = 0;          // its stage before
+	bool          g_lastAcceptWasFunction = false;  // then setstage follows if the stage did not move  // the quest of the last accept test
 
 	constexpr int kMaxLinks = 60;  // 0.0.1 sent 3487 links in one page and the game stopped
 
@@ -453,8 +455,8 @@ namespace
 		blocks.push_back({ { "kv", { "Befüllt", q->filled ? "ja" : "nein" } } });
 		blocks.push_back({ { "kv", { "Im Questlog", InLog(*q) ? "ja" : "nein" } } });
 		if (State(*q) == 0) {
-			blocks.push_back({ { "link", "Annehmen" }, { "to", "acceptstage:" + Hex(q->id) }, { "sub", std::format("setstage auf {}", g_config.acceptStage_) } });
-			blocks.push_back({ { "link", "Annehmen über die Funktion (Test)" }, { "to", "accept:" + Hex(q->id) }, { "sub", "MissionAccepted(true) per cqf" } });
+			blocks.push_back({ { "link", "Annehmen" }, { "to", "accept:" + Hex(q->id) }, { "sub", "MissionAccepted wie am Terminal, sonst setstage" } });
+			blocks.push_back({ { "link", "Annehmen nur per setstage (Test)" }, { "to", "acceptstage:" + Hex(q->id) }, { "sub", std::format("setstage auf {}", g_config.acceptStage_) } });
 		} else if (!q->running())
 			blocks.push_back({ { "note", "Läuft nicht: steht nicht auf dem Board, Annehmen nicht möglich." } });
 		blocks.push_back({ { "link", "Ziele vom Handy ins Log" }, { "to", "objectives:" + Hex(q->id) }, { "sub", "Fetch quest:<id>" } });
@@ -488,6 +490,8 @@ namespace
 		for (std::size_t p; (p = cmd.find("{stage}")) != std::string::npos;) cmd.replace(p, 7, std::to_string(g_config.acceptStage_));
 		REX::INFO("accept {:08X} '{}' ({}), stage before {} running {}", q->id, q->edid, a_setStage ? "setstage" : "function", q->stage, int(q->running()));
 		g_lastAccept = q->id;
+		g_lastAcceptStage = q->stage;
+		g_lastAcceptWasFunction = !a_setStage;
 		std::size_t start = 0;
 		while (start <= cmd.size()) {
 			const auto bar = cmd.find(" | ", start);
@@ -531,6 +535,13 @@ namespace
 			if (target == "after-accept") {
 				Refresh();
 				LogAfterAccept();
+				// 0.0.6 test: the function took vanilla and DLC missions (it sets the quest's own AcceptStage, 100 for
+				// some DLC bounties), setstage 10 only vanilla ones. setstage is the fallback when nothing moved.
+				const Quest* q = FindCandidate(g_lastAccept);
+				if (q && g_lastAcceptWasFunction && q->stage == g_lastAcceptStage && State(*q) == 0) {
+					REX::INFO("the function did not move the stage: setstage as fallback");
+					Accept(q->id, true);
+				}
 			}
 			break;
 		case STARPHONE_EVENT_LINK:

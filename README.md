@@ -2,7 +2,7 @@
 
 Die Mission Boards von Starfield als App für die Starfield-Mod [StarPhone Pro Max](https://www.nexusmods.com/starfield/mods/18959).
 
-> Stand 0.0.6: **Prototyp zum Prüfen im Spiel.** Die App zeigt die Missions-Quests, die das Plugin findet, als einfache
+> Stand 0.0.7: **Prototyp zum Prüfen im Spiel.** Die App zeigt die Missions-Quests, die das Plugin findet, als einfache
 > Liste, damit man sie mit dem echten Board vergleichen kann. Eine eigene Oberfläche kommt erst, wenn das stimmt.
 
 ## Wie das Spiel Missionen anbietet (aus den Vanilla-Skripten)
@@ -26,7 +26,9 @@ Die Mission Boards von Starfield als App für die Starfield-Mod [StarPhone Pro M
 - **Auf dem Board**: läuft, steht auf `ready_stage` (5) und ist befüllt (Zeiger bei `0x330` gesetzt). Im Test liefen etwa
   60 Missions-Quests auf Stufe 5, aber nur die 13 befüllten ließen sich annehmen. **Angenommen**: im Questlog oder ab
   `accept_stage` (10).
-- **Annehmen**: `setstage <Form-ID> 10` (im Test bestätigt: Mission im Questlog). Der Funktionsaufruf bleibt als Test.
+- **Annehmen**: `cqf <Form-ID> "MissionQuestScript.MissionAccepted" 1` wie das Terminal (setzt die eigene AcceptStage des
+  Quests, bei DLC-Kopfgeldern 100). Bewegt sich die Stufe nicht, folgt `setstage <Form-ID> 10`. Test 0.0.6: 7 von 8 angenommen,
+  der eine Fehlschlag war ein DLC-Kopfgeld nur per setstage.
 
 ## Seiten
 
