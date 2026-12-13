@@ -34,8 +34,8 @@ Die Mission Boards von Starfield als App für die Starfield-Mod [StarPhone Pro M
 
 Im Spiel kommen Fracht und Passagiere beim Annehmen am Terminal sofort an Bord, einen Abholort gibt es nicht. Damit es
 logisch bleibt, bietet die App Missionen aus `[scan] pickup` (Fracht, Passagiere, Schmuggel) nur an, wenn du an einem
-Abholort bist: Dein Ort oder einer seiner übergeordneten Orte hat ein Schlüsselwort aus `[scan] pickup_places`
-(Siedlung, Station). Sonst nennt die Übersicht nur ihre Zahl.
+Abholort bist: Dein Ort oder einer seiner übergeordneten Orte hat das passende Quell-Schlüsselwort des Spiels (z. B. `Mission_CargoSource`)
+(New Atlantis hat sie, The Den nicht; im Schiff zählt der Ort nicht). Sonst nennt die Übersicht nur ihre Zahl.
 
 ## Seiten
 
@@ -56,8 +56,7 @@ Wird beim ersten Start geschrieben.
 | `skip` | `destinationfinder, getallplanets, mb_parent` | Hilfs-Quests, keine Missionen |
 | `accept_setstage` | `setstage {quest} {stage}` | zweiter Weg zum Annehmen (Test B) |
 | `stage_offset` / `running_offset` | `0x328` / `0x32A` | Stelle der Stufe / des Laufbits im Quest |
-| `pickup` | `cargo, passenger, smuggle` | Missionen mit etwas zum Abholen |
-| `pickup_places` | `LocTypeSettlement, LocTypeStarstation, LocTypeSpaceport, LocTypeCity` | Orts-Schlüsselwörter der Abholorte |
+| `pickup` | `cargo:Mission_CargoSource, passenger:Mission_PassengerSource, smuggle:Mission_SmuggleSource` | Wort im Missionsnamen : Orts-Schlüsselwort des Abholorts |
 | `filled_offset` | `0x330` | Zeiger, gesetzt wenn die Mission befüllt ist (0 = nicht prüfen) |
 | `ready_stage` / `accept_stage` | `5` / `10` | Stufen aus `MissionQuestScript` |
 

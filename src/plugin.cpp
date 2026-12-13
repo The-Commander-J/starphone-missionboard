@@ -1,4 +1,4 @@
-// StarPhone Mission Board 0.0.9 (prototype): finds the mission board quests of the game and shows them on the
+// StarPhone Mission Board 0.0.10 (prototype): finds the mission board quests of the game and shows them on the
 // StarPhone Pro Max as a plain list page, so they can be compared in the game with the real mission board.
 //
 // What it reads (to be checked in the game; the log says what was found):
@@ -13,10 +13,10 @@
 //     and filled: the pointer at 0x330 is set. In the tests of 0.0.4 / 0.0.5 about 60 mission quests ran at stage 5,
 //     but only those with that pointer took setstage 10 (0.0.5 read 0x32C, whose low bytes are set on others too).
 //
-// Pickup: missions that bring cargo or passengers aboard ([scan] pickup: Cargo, Passenger, Smuggle) are offered only
-// while the player is at a place where they could start them: the player's location or one of its parents has a
-// keyword of [scan] pickup_places (settlements, stations). The game itself has no pickup place: at a terminal the
-// cargo is aboard at once.
+// Pickup: missions that bring cargo or passengers aboard are offered only while the player is at a place where the
+// game itself would take them from: the player's location or one of its parents has the game's own source keyword
+// ([scan] pickup: cargo -> Mission_CargoSource, passenger -> Mission_PassengerSource, smuggle -> Mission_SmuggleSource;
+// the log of 0.0.9 showed them on New Atlantis). At a terminal the cargo is aboard at once, wherever it is.
 //
 // Accept (test): the console line [commands] accept from StarPhoneMissionBoard.ini, as the board does it
 // (MissionQuestScript.MissionAccepted(true)), run through Debug.ExecuteConsole as in Squad Link and Fleet Link.
@@ -46,7 +46,7 @@
 
 namespace
 {
-	constexpr const char* kVersion = "0.0.9";
+	constexpr const char* kVersion = "0.0.10";
 	constexpr const char* kAppId = "missionboard";
 	constexpr const char* kIniPath = "Data\\SFSE\\Plugins\\StarPhoneMissionBoard.ini";
 
@@ -69,8 +69,9 @@ namespace
 		std::string              accept = "cqf {quest} \"MissionQuestScript.MissionAccepted\" 1";
 		std::vector<std::string> words = { "missionboard", "mb_" };  // lower case, part of the editor ID
 		std::vector<std::string> skip = { "destinationfinder", "getallplanets", "mb_parent" };  // helpers, not missions
-		std::vector<std::string> pickup = { "cargo", "passenger", "smuggle" };  // missions with something to pick up
-		std::vector<std::string> pickupPlaces = { "loctypesettlement", "loctypestarstation", "loctypespaceport", "loctypecity" };
+		// missions with something to pick up: word of the editor ID -> location keyword of a pickup place (lower case)
+		std::vector<std::pair<std::string, std::string>> pickup = { { "cargo", "mission_cargosource" },
+			{ "passenger", "mission_passengersource" }, { "smuggle", "mission_smugglesource" } };
 		std::string              acceptStage = "setstage {quest} {stage}";  // second way to accept, for the test
 		std::uint32_t            stageOffset = 0x328;  // uint16: current stage
 		std::uint32_t            runningOffset = 0x32A;  // byte, bit 0: running
@@ -107,10 +108,9 @@ namespace
 		  << "words=missionboard, mb_\n"
 		  << "; parts of editor IDs that are helpers, not missions\n"
 		  << "skip=destinationfinder, getallplanets, mb_parent\n"
-		  << "; missions with cargo or passengers to pick up: offered only at a pickup place\n"
-		  << "pickup=cargo, passenger, smuggle\n"
-		  << "; location keywords of pickup places (the player's location or a parent location)\n"
-		  << "pickup_places=LocTypeSettlement, LocTypeStarstation, LocTypeSpaceport, LocTypeCity\n"
+		  << "; missions with cargo or passengers to pick up: word of the editor ID : location keyword of the pickup place\n"
+		  << "; (the player's location or a parent location has it; the game's own keywords for mission sources)\n"
+		  << "pickup=cargo:Mission_CargoSource, passenger:Mission_PassengerSource, smuggle:Mission_SmuggleSource\n"
 		  << "; where a quest keeps its current stage (uint16) and its running bit (byte, bit 0)\n"
 		  << "stage_offset=0x328\n"
 		  << "running_offset=0x32A\n"
@@ -147,8 +147,13 @@ namespace
 			if (key == "accept" && !val.empty()) g_config.accept = val;
 			else if (key == "words") list(g_config.words);
 			else if (key == "skip") list(g_config.skip);
-			else if (key == "pickup") list(g_config.pickup);
-			else if (key == "pickup_places") list(g_config.pickupPlaces);
+			else if (key == "pickup") {
+				std::vector<std::string> items;
+				list(items);
+				g_config.pickup.clear();
+				for (const auto& it : items)
+					if (const auto c = it.find(':'); c != std::string::npos) g_config.pickup.emplace_back(Trim(it.substr(0, c)), Trim(it.substr(c + 1)));
+			}
 			else if (key == "accept_setstage" && !val.empty()) g_config.acceptStage = val;
 			else if (key == "stage_offset") g_config.stageOffset = std::uint32_t(std::strtoul(val.c_str(), nullptr, 0));
 			else if (key == "running_offset") g_config.runningOffset = std::uint32_t(std::strtoul(val.c_str(), nullptr, 0));
@@ -371,22 +376,25 @@ namespace
 
 	bool InLog(const Quest& q) { return g_playerQuests.count(q.id) != 0; }
 
-	bool NeedsPickup(const Quest& q)
+	// the location keyword a mission needs at the player's place ("" = none)
+	std::string PickupKeyword(const Quest& q)
 	{
 		const auto l = Lower(q.edid);
-		for (const auto& w : g_config.pickup)
-			if (l.find(w) != std::string::npos) return true;
-		return false;
+		for (const auto& [w, kw] : g_config.pickup)
+			if (l.find(w) != std::string::npos) return kw;
+		return "";
 	}
 
 	// is the player at a pickup place? (read at each refresh; the location chain goes to the log when it changes)
-	bool        g_atPickup = false;
+	bool                  g_atPickup = false;  // any pickup keyword here
+	std::set<std::string> g_placeKeywords;     // keywords of the player's location and its parents (lower case)
 	std::string g_placeName;
 
 	void ReadPlace()
 	{
 		g_atPickup = false;
 		g_placeName.clear();
+		g_placeKeywords.clear();
 		std::string chain;
 		auto        walk = [&]() {
             auto* player = RE::PlayerCharacter::GetSingleton();
@@ -399,15 +407,15 @@ namespace
                     const char* e = kw ? kw->GetFormEditorID() : nullptr;
                     if (!e) continue;
                     chain += std::string(e) + " ";
-                    const auto le = Lower(e);
-                    for (const auto& w : g_config.pickupPlaces)
-                        if (le == w) g_atPickup = true;
+                    g_placeKeywords.insert(Lower(e));
                 }
                 chain += "]";
                 loc = loc->parentLocation.get();
             }
 		};
 		Guard("location", walk);
+		for (const auto& [w, kw] : g_config.pickup)
+			if (g_placeKeywords.count(kw)) g_atPickup = true;
 		static std::string lastChain;
 		if (chain != lastChain) {
 			lastChain = chain;
@@ -423,7 +431,8 @@ namespace
 		if (!q.running()) return 2;
 		if (q.stage >= g_config.readyStage && q.stage < g_config.acceptStage_) {
 			if (!q.filled) return 2;
-			return NeedsPickup(q) && !g_atPickup ? 3 : 0;  // 3: on the board, but only to be taken at a pickup place
+			const auto kw = PickupKeyword(q);
+			return !kw.empty() && !g_placeKeywords.count(kw) ? 3 : 0;  // 3: on the board, but only to be taken at a pickup place
 		}
 		if (q.stage >= g_config.acceptStage_ && q.stage < 100) return 1;
 		return 2;
@@ -548,7 +557,13 @@ namespace
 		int count[4] = { 0, 0, 0, 0 };
 		for (const auto& q : g_candidates) ++count[State(q)];
 		blocks.push_back({ { "kv", { "Ort", Header() } } });
-		blocks.push_back({ { "note", g_atPickup ? "Abholort: Fracht und Passagiere verfügbar" : "Kein Abholort: für Fracht und Passagiere lande in einer Siedlung oder docke an" } });
+		{
+			std::string here;
+			for (const auto& [w, kw] : g_config.pickup)
+				if (g_placeKeywords.count(kw)) here += std::string(here.empty() ? "" : ", ") + (w == "cargo" ? "Fracht" : w == "passenger" ? "Passagiere" : w == "smuggle" ? "Schmuggelware" : w);
+			blocks.push_back({ { "note", here.empty() ? "Kein Abholort: Fracht und Passagiere gibt es nur dort, wo das Spiel sie verlädt (z. B. New Atlantis)."
+			                                           : "Abholort für: " + here } });
+		}
 		int cat[kCategories] = {}, catLater[kCategories] = {};
 		for (const auto& q : g_candidates) {
 			if (State(q) == 0) ++cat[Category(q)];
@@ -608,7 +623,7 @@ namespace
 			blocks.push_back({ { "link", "Annehmen" }, { "to", "accept:" + Hex(q->id) }, { "sub", "MissionAccepted wie am Terminal, sonst setstage" } });
 			blocks.push_back({ { "link", "Annehmen nur per setstage (Test)" }, { "to", "acceptstage:" + Hex(q->id) }, { "sub", std::format("setstage auf {}", g_config.acceptStage_) } });
 		} else if (State(*q) == 3)
-			blocks.push_back({ { "note", "Fracht oder Passagiere: annehmen nur an einer Siedlung oder Station, wo du sie abholen kannst." } });
+			blocks.push_back({ { "note", "Fracht oder Passagiere: annehmen nur an einem Ort, an dem das Spiel sie verlädt." } });
 		else if (!q->running())
 			blocks.push_back({ { "note", "Läuft nicht: steht nicht auf dem Board, Annehmen nicht möglich." } });
 		blocks.push_back({ { "link", "Ziele vom Handy ins Log" }, { "to", "objectives:" + Hex(q->id) }, { "sub", "Fetch quest:<id>" } });
