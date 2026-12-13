@@ -1,4 +1,4 @@
-// StarPhone Mission Board 0.0.8 (prototype): finds the mission board quests of the game and shows them on the
+// StarPhone Mission Board 0.0.9 (prototype): finds the mission board quests of the game and shows them on the
 // StarPhone Pro Max as a plain list page, so they can be compared in the game with the real mission board.
 //
 // What it reads (to be checked in the game; the log says what was found):
@@ -46,7 +46,7 @@
 
 namespace
 {
-	constexpr const char* kVersion = "0.0.8";
+	constexpr const char* kVersion = "0.0.9";
 	constexpr const char* kAppId = "missionboard";
 	constexpr const char* kIniPath = "Data\\SFSE\\Plugins\\StarPhoneMissionBoard.ini";
 
@@ -231,8 +231,9 @@ namespace
 		const auto l = Lower(a_edid);
 		static const std::pair<const char*, const char*> kinds[] = {
 			{ "passenger", "Passagiere" }, { "cargo", "Fracht" }, { "supply", "Versorgung" }, { "survey", "Vermessung" },
-			{ "shipbounty", "Schiffsjagd" }, { "spacekill", "Schiffsjagd" }, { "ship", "Schiffsjagd" }, { "bounty", "Kopfgeld" },
-			{ "kill", "Kopfgeld" }, { "hack", "Hacken" }, { "sabotage", "Sabotage" }, { "rescue", "Rettung" }, { "retrieve", "Bergung" },
+			{ "bountyspace", "Schiffsjagd" }, { "piracy", "Piraterie" }, { "bounty", "Kopfgeld" }, { "hunt", "Säubern" },
+			{ "rescue", "Rettung" }, { "hack", "Hacken" }, { "sabotage", "Sabotage" }, { "plantevidence", "Beweise" },
+			{ "smuggle", "Schmuggel" }, { "steal", "Diebstahl" },
 		};
 		for (const auto& [w, k] : kinds)
 			if (l.find(w) != std::string::npos) return k;
@@ -466,16 +467,102 @@ namespace
 
 	std::string Title(const Quest& q) { return q.name.empty() ? q.edid : q.name; }
 
+	// categories of the board (Entwurf v2): words of the editor ID
+	constexpr int kCategories = 5;
+	const char*   kCategoryName[kCategories] = { "Kampf", "Transport", "Erkundung", "Verdeckt", "Sonstige" };
+	const char*   kCategorySub[kCategories] = { "Kopfgeld · Schiffe · Säubern · Rettung", "Fracht · Passagiere · Versorgung", "Vermessung",
+		  "Hacken · Sabotage · Schmuggel · Diebstahl", "" };
+
+	int Category(const Quest& q)
+	{
+		const auto l = Lower(q.edid);
+		auto has = [&](std::initializer_list<const char*> a_words) {
+			for (const char* w : a_words)
+				if (l.find(w) != std::string::npos) return true;
+			return false;
+		};
+		if (has({ "cargo", "passenger", "supply" })) return 1;
+		if (has({ "survey" })) return 2;
+		if (has({ "hack", "sabotage", "plantevidence", "smuggle", "steal" })) return 3;
+		if (has({ "bounty", "hunt", "piracy", "rescue", "kill" })) return 0;
+		return 4;
+	}
+
+	std::string QueryText(const char* a_key)
+	{
+		if (!HAS(Query)) return "";
+		char buf[256] = {};
+		if (g_api->Query(a_key, buf, sizeof(buf)) < 0) return "";
+		return buf;
+	}
+
+	std::string Header()
+	{
+		std::string place = QueryText("place"), system = QueryText("system");
+		if (place.empty()) place = g_placeName;
+		std::string out = place.empty() ? "?" : place;
+		if (!system.empty() && system != place) out += " | " + system;
+		return out;
+	}
+
+	void QuestLink(json& a_blocks, const Quest& q)
+	{
+		const bool later = State(q) == 3;
+		a_blocks.push_back({ { "link", Title(q) }, { "to", "q:" + Hex(q.id) },
+			{ "sub", std::format("{}{} · {}", Kind(q.edid), later ? " · nur am Abholort" : "", q.edid) } });
+	}
+
+	int g_lastCat = 8;  // the category a mission page goes back to
+
+	// a category page: a_cat 0..4, 8 = all, 9 = accepted
+	void ShowCategory(int a_cat)
+	{
+		json        blocks = json::array();
+		const char* name = a_cat == 8 ? "Alle" : a_cat == 9 ? "Angenommen" : kCategoryName[std::clamp(a_cat, 0, kCategories - 1)];
+		blocks.push_back({ { "kv", { "Ort", Header() } } });
+		int shown = 0, later = 0;
+		for (int pass = 0; pass < 2; ++pass)
+			for (const auto& q : g_candidates) {
+				const int st = State(q);
+				const bool mine = a_cat == 9 ? st == 1 : (a_cat == 8 || Category(q) == a_cat);
+				if (!mine) continue;
+				if (a_cat != 9 && pass == 0 && st != 0) continue;
+				if (a_cat != 9 && pass == 1 && st != 3) continue;
+				if (a_cat == 9 && pass == 1) continue;
+				if (shown >= kMaxLinks) continue;
+				if (pass == 1 && !later++) blocks.push_back({ { "h", "Nur am Abholort" } });
+				QuestLink(blocks, q);
+				++shown;
+			}
+		if (!shown) blocks.push_back({ { "note", "Keine Missionen." } });
+		blocks.push_back({ { "link", "Zurück" }, { "to", "home" } });
+		json page = { { "id", "cat" + std::to_string(a_cat) }, { "title", std::string("Mission Board: ") + name }, { "back", "home" }, { "anim", "push" }, { "blocks", blocks } };
+		SetPage(page, "category");
+		g_page = "cat:" + std::to_string(a_cat);
+		g_lastCat = a_cat;
+	}
+
 	void ShowHome(bool)
 	{
 		json blocks = json::array();
 		int count[4] = { 0, 0, 0, 0 };
 		for (const auto& q : g_candidates) ++count[State(q)];
-		blocks.push_back({ { "kv", { "Auf dem Board", std::to_string(count[0]) } } });
-		blocks.push_back({ { "kv", { "Angenommen", std::to_string(count[1]) } } });
-		blocks.push_back({ { "kv", { "Ort", g_placeName.empty() ? "?" : g_placeName + (g_atPickup ? " (Abholort)" : "") } } });
-		if (count[3])
-			blocks.push_back({ { "note", std::format("{} Fracht- und Passagiermissionen gibt es nur an einer Siedlung oder Station, wo du sie abholen kannst.", count[3]) } });
+		blocks.push_back({ { "kv", { "Ort", Header() } } });
+		blocks.push_back({ { "note", g_atPickup ? "Abholort: Fracht und Passagiere verfügbar" : "Kein Abholort: für Fracht und Passagiere lande in einer Siedlung oder docke an" } });
+		int cat[kCategories] = {}, catLater[kCategories] = {};
+		for (const auto& q : g_candidates) {
+			if (State(q) == 0) ++cat[Category(q)];
+			if (State(q) == 3) ++catLater[Category(q)];
+		}
+		auto tile = [&](const std::string& a_name, int a_n, int a_later, const char* a_sub, const std::string& a_to) {
+			std::string sub = a_sub;
+			if (a_later) sub = std::format("{} nur am Abholort{}{}", a_later, sub.empty() ? "" : " · ", sub);
+			blocks.push_back({ { "link", std::format("{}  {}{}", a_name, a_n, a_later ? std::format(" +{}", a_later) : "") }, { "to", a_to }, { "sub", sub } });
+		};
+		tile("Alle", count[0], count[3], "", "cat:8");
+		for (int c = 0; c < kCategories; ++c)
+			if (c < kCategories - 1 || cat[c] || catLater[c]) tile(kCategoryName[c], cat[c], catLater[c], kCategorySub[c], "cat:" + std::to_string(c));
+		tile("Angenommen", count[1], 0, "", "cat:9");
 		blocks.push_back({ { "note", std::format("{} weitere Missions-Quests sind nicht befüllt, laufen nicht oder sind fertig (im Log).", count[2]) } });
 		if (!g_fault.empty()) blocks.push_back({ { "note", "Lesefehler: " + g_fault + " (siehe Log)" } });
 
@@ -493,14 +580,13 @@ namespace
 			}
 			if (more) blocks.push_back({ { "note", std::format("+ {} weitere (im Log)", more) } });
 		};
-		section("Angenommen", 1);
-		section("Auf dem Board", 0);
+		(void)section;
 		blocks.push_back({ { "hr", true } });
 		blocks.push_back({ { "link", "Neu einlesen" }, { "to", "refresh" } });
 		blocks.push_back({ { "link", "Rohdaten ins Log" }, { "to", "rawdump" }, { "sub", "zum Vergleich vor und nach dem Annehmen" } });
 		blocks.push_back({ { "note", std::format("Prototyp {}. Log: Documents\\My Games\\Starfield\\SFSE\\Logs\\StarPhoneMissionBoard.log", kVersion) } });
 
-		json page = { { "id", "home" }, { "title", "Mission Board (Test)" }, { "blocks", blocks } };
+		json page = { { "id", "home" }, { "title", "Mission Board" }, { "blocks", blocks } };
 		SetPage(page, "home");
 		g_page = "home";
 	}
@@ -526,8 +612,9 @@ namespace
 		else if (!q->running())
 			blocks.push_back({ { "note", "Läuft nicht: steht nicht auf dem Board, Annehmen nicht möglich." } });
 		blocks.push_back({ { "link", "Ziele vom Handy ins Log" }, { "to", "objectives:" + Hex(q->id) }, { "sub", "Fetch quest:<id>" } });
-		blocks.push_back({ { "link", "Zurück" }, { "to", "home" } });
-		json page = { { "id", "q" + Hex(q->id) }, { "title", "Mission Board (Test)" }, { "back", "home" }, { "anim", "push" }, { "blocks", blocks } };
+		const std::string back = "cat:" + std::to_string(g_lastCat);
+		blocks.push_back({ { "link", "Zurück" }, { "to", back } });
+		json page = { { "id", "q" + Hex(q->id) }, { "title", "Mission Board" }, { "back", back }, { "anim", "push" }, { "blocks", blocks } };
 		SetPage(page, "quest");
 		g_page = "q:" + Hex(q->id);
 	}
@@ -596,6 +683,7 @@ namespace
 				else REX::WARN("phone quests failed: {}", text);
 				LogCandidates();
 				if (g_page == "home") ShowHome(false);
+				else if (g_page.rfind("cat:", 0) == 0) ShowCategory(std::atoi(g_page.c_str() + 4));
 				else ShowQuest(std::uint32_t(std::strtoul(g_page.c_str() + 2, nullptr, 16)));
 			} else if (target.rfind("obj:", 0) == 0) {
 				REX::INFO("objectives {} ({}): {}", target.substr(4), a_ev->value == 1 ? "ok" : "failed", text.substr(0, 3000));
@@ -618,6 +706,7 @@ namespace
 		case STARPHONE_EVENT_LINK:
 			if (target == "home") ShowHome(false);
 			else if (target == "refresh") Refresh();
+			else if (target.rfind("cat:", 0) == 0) ShowCategory(std::atoi(target.c_str() + 4));
 			else if (target.rfind("q:", 0) == 0) ShowQuest(std::uint32_t(std::strtoul(target.c_str() + 2, nullptr, 16)));
 			else if (target.rfind("accept:", 0) == 0) Accept(std::uint32_t(std::strtoul(target.c_str() + 7, nullptr, 16)), false);
 			else if (target.rfind("acceptstage:", 0) == 0) Accept(std::uint32_t(std::strtoul(target.c_str() + 12, nullptr, 16)), true);

@@ -2,7 +2,7 @@
 
 Die Mission Boards von Starfield als App für die Starfield-Mod [StarPhone Pro Max](https://www.nexusmods.com/starfield/mods/18959).
 
-> Stand 0.0.8: **Prototyp zum Prüfen im Spiel.** Die App zeigt die Missions-Quests, die das Plugin findet, als einfache
+> Stand 0.0.9: **Prototyp zum Prüfen im Spiel.** Die App zeigt die Missions-Quests, die das Plugin findet, als einfache
 > Liste, damit man sie mit dem echten Board vergleichen kann. Eine eigene Oberfläche kommt erst, wenn das stimmt.
 
 ## Wie das Spiel Missionen anbietet (aus den Vanilla-Skripten)
@@ -39,8 +39,10 @@ Abholort bist: Dein Ort oder einer seiner übergeordneten Orte hat ein Schlüsse
 
 ## Seiten
 
-- **Übersicht**: Zahlen, dann *Angeboten* und *Angenommen*, jede Mission mit geratener Art, Editor-ID, Questtyp, Flags.
-  *Neu einlesen*, *Alle laufenden Quests ins Log*.
+- **Übersicht**: Ort und System, dann die Kategorien mit Anzahl: *Alle*, *Kampf* (Kopfgeld, Schiffe, Säubern, Rettung),
+  *Transport* (Fracht, Passagiere, Versorgung), *Erkundung* (Vermessung), *Verdeckt* (Hacken, Sabotage, Schmuggel,
+  Diebstahl), *Angenommen*. „+n“ = nur am Abholort. *Neu einlesen*, *Rohdaten ins Log*.
+- **Kategorie**: die Missionen auf dem Board, darunter die, die es nur am Abholort gibt.
 - **Mission**: alle gelesenen Werte, *Annehmen (Test)* und *Ziele vom Handy ins Log*.
 
 ## Einstellungen: `Data\SFSE\Plugins\StarPhoneMissionBoard.ini`
