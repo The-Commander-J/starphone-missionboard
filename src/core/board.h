@@ -5,6 +5,7 @@
 #include "core/canvas.h"
 
 #include <cstdint>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -18,6 +19,7 @@ namespace MB
 		int         category = 4;       // 0 Kampf, 1 Transport, 2 Erkundung, 3 Verdeckt, 4 Sonstige
 		int         state = 0;          // 0 on the board, 1 accepted, 3 only at a pickup place
 		int         stage = 0;
+		std::vector<std::pair<std::string, std::string>> details;  // label, value: shown first in the panel
 	};
 
 	struct BoardData
@@ -27,6 +29,7 @@ namespace MB
 		bool                 atPickup = false;
 		std::vector<Mission> missions;
 		std::string          version, fault;
+		int                  bottomMargin = 40;  // pixels at the bottom the phone's frame covers (at 566 high)
 	};
 
 	// what a key asks the plugin to do
@@ -66,6 +69,7 @@ namespace MB
 		void DrawCategory(Canvas& c, float s, const BoardData& d);
 		void DrawFoot(Canvas& c, float s, const std::string& a_left, const std::vector<std::pair<std::string, std::string>>& a_keys);
 
+		int m_h = 0;         // height in use (the picture minus the bottom margin)
 		int m_view = 0;      // 0 start, 1 category
 		int m_tile = 0;      // start: 0..5 tiles, 6 "Neu einlesen", 7 "Rohdaten"
 		int m_cat = kAll;    // the open category

@@ -1,4 +1,4 @@
-// StarPhone Mission Board 0.1.0 (prototype): finds the mission board quests of the game and shows them on the
+// StarPhone Mission Board 0.1.1 (prototype): finds the mission board quests of the game and shows them on the
 // StarPhone Pro Max as a plain list page, so they can be compared in the game with the real mission board.
 //
 // What it reads (to be checked in the game; the log says what was found):
@@ -47,7 +47,7 @@
 
 namespace
 {
-	constexpr const char* kVersion = "0.1.0";
+	constexpr const char* kVersion = "0.1.1";
 	constexpr const char* kAppId = "missionboard";
 	constexpr const char* kIniPath = "Data\\SFSE\\Plugins\\StarPhoneMissionBoard.ini";
 	constexpr const char* kPhoneIni = "Data\\SFSE\\Plugins\\PhoneTest.ini";
@@ -80,6 +80,8 @@ namespace
 		std::uint32_t            dataOffset = 0x330;     // pointer, set once the mission is filled (ready for the board)
 		int                      readyStage = 5;    // MissionQuestScript.ReadyStage
 		int                      acceptStage_ = 10;  // MissionQuestScript.AcceptStage
+		bool                     names = true;       // fill <Alias=...> from sqv
+		int                      bottomMargin = 40;  // [display] pixels the phone's frame covers at the bottom
 	} g_config;
 
 	std::string Lower(std::string a_s)
@@ -120,7 +122,13 @@ namespace
 		  << "filled_offset=0x330\n"
 		  << "; MissionQuestScript: ReadyStage (on the board) and AcceptStage (accepted)\n"
 		  << "ready_stage=5\n"
-		  << "accept_stage=10\n";
+		  << "accept_stage=10\n\n"
+		  << "[names]\n"
+		  << "; 1: fill the placeholders of mission names (<Alias=PrimaryRef> ...) from the console command sqv\n"
+		  << "names=1\n\n"
+		  << "[display]\n"
+		  << "; pixels at the bottom of the board that the phone's frame covers (at 566 pixels high)\n"
+		  << "bottom_margin=40\n";
 	}
 
 	void ReadIni()
@@ -162,6 +170,8 @@ namespace
 			else if (key == "filled_offset") g_config.dataOffset = std::uint32_t(std::strtoul(val.c_str(), nullptr, 0));
 			else if (key == "ready_stage") g_config.readyStage = std::atoi(val.c_str());
 			else if (key == "accept_stage") g_config.acceptStage_ = std::atoi(val.c_str());
+			else if (key == "names") g_config.names = std::atoi(val.c_str()) != 0;
+			else if (key == "bottom_margin") g_config.bottomMargin = std::clamp(std::atoi(val.c_str()), 0, 200);
 		}
 		g_config.stageOffset = std::min<std::uint32_t>(g_config.stageOffset, 0x400);
 		g_config.runningOffset = std::min<std::uint32_t>(g_config.runningOffset, 0x400);
@@ -176,6 +186,98 @@ namespace
 		RE::BSFixedString text{ a_line.c_str() };
 		using fn_t = void (*)(void*, std::uint32_t, void*, const RE::BSFixedString*);
 		reinterpret_cast<fn_t>(kExecuteConsole.address())(nullptr, 0, nullptr, &text);
+	}
+
+	// ---- console output: the names the game filled into a mission (sqv), caught at ConsoleLog::AddString ----
+
+	using AddString_t = void (*)(void*, void*, void*, void*);
+	AddString_t       g_origAddString = nullptr;
+	thread_local bool t_capture = false;  // set around our own sqv on the thread that runs it
+	std::string       g_captured;
+
+	// copies a C string that may be bad memory; false on a fault
+	bool CopyCString(const void* a_src, char* a_out, std::size_t a_max)
+	{
+		__try {
+			const char* s = static_cast<const char*>(a_src);
+			std::size_t n = 0;
+			for (; n + 1 < a_max && s[n]; ++n) a_out[n] = s[n];
+			a_out[n] = 0;
+			return true;
+		} __except (1) {
+			a_out[0] = 0;
+			return false;
+		}
+	}
+
+	bool ReadCode(std::uintptr_t a_addr, std::uint8_t* a_out, std::size_t a_n)
+	{
+		__try {
+			std::memcpy(a_out, reinterpret_cast<const void*>(a_addr), a_n);
+			return true;
+		} __except (1) {
+			return false;
+		}
+	}
+
+	void AddStringThunk(void* a, void* b, void* c, void* d)
+	{
+		if (t_capture && g_captured.size() < 64 * 1024) {
+			static char buf[4096];
+			if (CopyCString(b, buf, sizeof(buf))) g_captured += buf;
+		}
+		g_origAddString(a, b, c, d);
+	}
+
+	std::string HexBytes(const std::uint8_t* a_b, std::size_t a_n)
+	{
+		std::string out;
+		for (std::size_t i = 0; i < a_n; ++i) out += std::format("{:02X}", a_b[i]);
+		return out;
+	}
+
+	// ConsoleLog::Print calls AddString (or one of its helpers does): that call is pointed at the thunk
+	void InstallConsoleCapture()
+	{
+		const std::uintptr_t print = RE::ID::ConsoleLog::Print.address(), add = RE::ID::ConsoleLog::AddString.address();
+		std::uint8_t         head[32];
+		if (ReadCode(print, head, sizeof(head))) REX::INFO("console capture: Print {:X} {}", print, HexBytes(head, sizeof(head)));
+		if (ReadCode(add, head, sizeof(head))) REX::INFO("console capture: AddString {:X} {}", add, HexBytes(head, sizeof(head)));
+		// a call (E8) or jump (E9) to a_target in the first a_len bytes of a_fn
+		auto find = [&](std::uintptr_t a_fn, std::size_t a_len, std::uintptr_t a_target, bool& a_jmp) -> std::uintptr_t {
+			std::vector<std::uint8_t> code(a_len + 5);
+			if (!ReadCode(a_fn, code.data(), code.size())) return 0;
+			for (std::size_t i = 0; i < a_len; ++i) {
+				if (code[i] != 0xE8 && code[i] != 0xE9) continue;
+				std::int32_t rel;
+				std::memcpy(&rel, &code[i + 1], 4);
+				if (a_fn + i + 5 + std::intptr_t(rel) == a_target) {
+					a_jmp = code[i] == 0xE9;
+					return a_fn + i;
+				}
+			}
+			return 0;
+		};
+		bool           jmp = false;
+		std::uintptr_t site = find(print, 0x200, add, jmp);
+		if (!site) {  // one call deeper
+			std::vector<std::uint8_t> code(0x205);
+			if (ReadCode(print, code.data(), code.size()))
+				for (std::size_t i = 0; i < 0x200 && !site; ++i) {
+					if (code[i] != 0xE8) continue;
+					std::int32_t rel;
+					std::memcpy(&rel, &code[i + 1], 4);
+					const std::uintptr_t callee = print + i + 5 + std::intptr_t(rel);
+					site = find(callee, 0x300, add, jmp);
+				}
+		}
+		if (!site) {
+			REX::WARN("console capture: no call to AddString found, names stay as placeholders");
+			return;
+		}
+		auto& t = REL::GetTrampoline();
+		g_origAddString = reinterpret_cast<AddString_t>(jmp ? t.write_jmp<5>(site, &AddStringThunk) : t.write_call<5>(site, &AddStringThunk));
+		REX::INFO("console capture: {} at {:X} (Print + {:X}) hooked", jmp ? "jump" : "call", site, site - print);
 	}
 
 	// ---- quests ----
@@ -440,6 +542,85 @@ namespace
 		return 2;
 	}
 
+	// ---- names: what the game filled into <Alias=...> of a mission, read from "sqv <quest>" ----
+
+	std::map<std::uint32_t, std::string> g_sqv;  // console text of sqv per quest (cleared when the app opens)
+	int                                  g_sqvLogged = 0;
+
+	const std::string& SqvOf(const Quest& q)
+	{
+		static const std::string kNone;
+		if (!g_origAddString) return kNone;
+		if (auto it = g_sqv.find(q.id); it != g_sqv.end()) return it->second;
+		g_captured.clear();
+		t_capture = true;
+		RunConsole(std::format("sqv {:08X}", q.id));
+		t_capture = false;
+		auto& out = g_sqv[q.id] = g_captured;
+		if (g_sqvLogged < 3 || out.empty()) {
+			if (g_sqvLogged < 40) REX::INFO("sqv {:08X} {} ({} chars):\n{}", q.id, q.edid, out.size(), out.substr(0, g_sqvLogged < 3 ? 6000 : 300));
+			++g_sqvLogged;
+		}
+		return out;
+	}
+
+	// the value of one alias in the sqv text: on the line that names the alias, the text in quotes, else what follows
+	// "->" or ":"; empty if not found
+	std::string AliasValue(const std::string& a_sqv, const std::string& a_alias)
+	{
+		std::stringstream ss(a_sqv);
+		for (std::string line; std::getline(ss, line);) {
+			const auto at = line.find(a_alias);
+			if (at == std::string::npos) continue;
+			// the alias name must stand alone (PrimaryRef, not PrimaryRefCollection)
+			const auto after = at + a_alias.size();
+			if (after < line.size() && (std::isalnum(static_cast<unsigned char>(line[after])) || line[after] == '_')) continue;
+			std::string rest = line.substr(after);
+			for (char quote : { '\'', '"' }) {
+				const auto b = rest.find(quote);
+				const auto e = b == std::string::npos ? b : rest.find(quote, b + 1);
+				if (e != std::string::npos && e > b + 1) return Trim(rest.substr(b + 1, e - b - 1));
+			}
+			for (const char* sep : { "->", ":", "=" }) {
+				const auto p = rest.find(sep);
+				if (p == std::string::npos) continue;
+				std::string v = Trim(rest.substr(p + std::strlen(sep)));
+				if (const auto paren = v.find(" ("); paren != std::string::npos) v = Trim(v.substr(0, paren));
+				if (!v.empty() && v != "NONE" && v != "None" && v.find("0x") != 0) return v;
+			}
+		}
+		return {};
+	}
+
+	const char* AliasLabel(const std::string& a_alias)
+	{
+		if (a_alias == "PrimaryRef") return "Ziel";
+		if (a_alias == "TargetPlanetLocation") return "Planet";
+		if (a_alias == "TargetSystemLocation" || a_alias == "PlayerStarSystemLocation") return "System";
+		if (a_alias == "TargetLocation") return "Ort";
+		return nullptr;
+	}
+
+	// the name with every <Alias=X> filled in (or [X] when unknown); a_details gets label / value per alias
+	std::string FilledTitle(const Quest& q, std::vector<std::pair<std::string, std::string>>* a_details)
+	{
+		std::string s = q.name.empty() ? q.edid : q.name;
+		if (s.find("<Alias=") == std::string::npos) return s;
+		const std::string& sqv = SqvOf(q);
+		for (std::size_t p; (p = s.find("<Alias=")) != std::string::npos;) {
+			const auto end = s.find('>', p);
+			if (end == std::string::npos) break;
+			const std::string alias = s.substr(p + 7, end - p - 7);
+			std::string       value = sqv.empty() ? "" : AliasValue(sqv, alias);
+			if (a_details && !value.empty()) {
+				const char* label = AliasLabel(alias);
+				a_details->emplace_back(label ? label : alias, value);
+			}
+			s.replace(p, end - p + 1, value.empty() ? "[" + alias + "]" : value);
+		}
+		return s;
+	}
+
 	void LogCandidates()
 	{
 		REX::INFO("mission candidates ({}):", g_candidates.size());
@@ -509,17 +690,6 @@ namespace
 	MB::Board g_board;
 	bool      g_pageShown = false;  // the canvas page was sent since the app opened
 
-	// "<Alias=TargetLocation>" in a name the game fills in only on its own board: shown as [TargetLocation]
-	std::string CleanTitle(std::string a_s)
-	{
-		for (std::size_t p; (p = a_s.find("<Alias=")) != std::string::npos;) {
-			const auto end = a_s.find('>', p);
-			if (end == std::string::npos) break;
-			a_s.replace(p, end - p + 1, "[" + a_s.substr(p + 7, end - p - 7) + "]");
-		}
-		return a_s;
-	}
-
 	MB::BoardData BuildData()
 	{
 		MB::BoardData d;
@@ -529,6 +699,7 @@ namespace
 		d.date = QueryText("date");
 		d.version = kVersion;
 		d.fault = g_fault;
+		d.bottomMargin = g_config.bottomMargin;
 		std::string here;
 		for (const auto& [w, kw] : g_config.pickup)
 			if (g_placeKeywords.count(kw)) here += std::string(here.empty() ? "" : ", ") + (w == "cargo" ? "Fracht" : w == "passenger" ? "Passagiere" : w == "smuggle" ? "Schmuggelware" : w);
@@ -539,7 +710,7 @@ namespace
 			if (st == 2) continue;
 			MB::Mission m;
 			m.id = q.id;
-			m.title = CleanTitle(Title(q));
+			m.title = FilledTitle(q, &m.details);
 			m.kind = Kind(q.edid);
 			if (m.kind == "?") m.kind = "Sonstige";
 			m.edid = q.edid;
@@ -657,6 +828,7 @@ namespace
 		switch (a_ev->type) {
 		case STARPHONE_EVENT_OPEN:
 			g_pageShown = false;
+			g_sqv.clear();
 			Refresh();
 			break;
 		case STARPHONE_EVENT_CLOSE:
@@ -697,7 +869,7 @@ namespace
 					Accept(q->id, true);
 				}
 				else if (q && HAS(Notify))
-					g_api->Notify(g_app, "Mission Board", ((State(*q) == 1 ? "Angenommen: " : "Nicht angenommen: ") + CleanTitle(Title(*q))).c_str());
+					g_api->Notify(g_app, "Mission Board", ((State(*q) == 1 ? "Angenommen: " : "Nicht angenommen: ") + FilledTitle(*q, nullptr)).c_str());
 			}
 			break;
 		case STARPHONE_EVENT_LINK:
@@ -713,6 +885,7 @@ namespace
 	{
 		if (!a_msg || a_msg->type != SFSE::MessagingInterface::kPostLoad) return;
 		ReadIni();
+		if (g_config.names) InstallConsoleCapture();
 		const auto phone = REX::W32::GetModuleHandleW(L"PhoneTest.dll");
 		const auto get = phone ? reinterpret_cast<StarPhone_GetAPI_t>(REX::W32::GetProcAddress(phone, "StarPhone_GetAPI")) : nullptr;
 		g_api = get ? get(STARPHONE_API_VERSION) : nullptr;
@@ -745,7 +918,7 @@ namespace
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse)
 {
-	SFSE::Init(a_sfse);
+	SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 64 });
 	if (const auto* msg = SFSE::GetMessagingInterface(); !msg || !msg->RegisterListener(OnMessage)) {
 		REX::ERROR("could not register for SFSE messages");
 	}

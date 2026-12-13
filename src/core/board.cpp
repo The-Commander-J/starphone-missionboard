@@ -272,7 +272,7 @@ namespace MB
 
 	void Board::DrawFoot(Canvas& c, float s, const std::string& a_left, const std::vector<std::pair<std::string, std::string>>& a_keys)
 	{
-		const int pad = int(30 * s), W = c.W(), y = c.H() - int(56 * s);
+		const int pad = int(30 * s), W = c.W(), y = m_h - int(52 * s);
 		c.Fill(pad, y, W - 2 * pad, std::max(1, int(s)), kRule);
 		const float f = 14 * s, ty = float(y) + 17 * s;
 		int         x = W - pad;
@@ -374,7 +374,7 @@ namespace MB
 
 		// the list
 		const int lx = pad, ly = int(108 * s), lw = int(262 * s), rh = int(44 * s), rg = int(3 * s);
-		const int listBottom = c.H() - int(66 * s);
+		const int listBottom = m_h - int(62 * s);
 		const int visible = std::max(1, (listBottom - ly) / (rh + rg));
 		if (m_row < m_scroll) m_scroll = m_row;
 		if (m_row >= m_scroll + visible) m_scroll = m_row - visible + 1;
@@ -421,6 +421,7 @@ namespace MB
 				c.Text(ix + int(78 * s), y, c.Fit(a_v, 12 * s, iw - int(78 * s)), 12 * s, a_c);
 				y += int(20 * s);
 			};
+			for (const auto& [k, v] : m.details) kv(k.c_str(), v, kText);
 			kv("Status", StateText(m), m.state == 1 ? kGreen : m.state == 3 ? kFaint : kSoft);
 			kv("Form-ID", std::format("{:08X}", m.id), kSoft);
 			kv("Editor-ID", m.edid, kSoft);
@@ -456,7 +457,9 @@ namespace MB
 	Image Board::Draw(const BoardData& d, int a_w, int a_h)
 	{
 		Canvas c(std::max(16, a_w), std::max(16, a_h));
-		const float s = std::min(float(c.W()) / 636.0f, float(c.H()) / 566.0f);
+		const float k = float(c.H()) / 566.0f;
+		m_h = std::max(16, c.H() - int(float(std::clamp(d.bottomMargin, 0, 200)) * k));
+		const float s = std::min(float(c.W()) / 636.0f, float(m_h) / (566.0f - 40.0f));
 		// background: dark blue with a faint 40 px grid
 		c.VGradient(0, 0, c.W(), c.H(), kBg, kBgLow);
 		const int step = std::max(8, int(40 * s));
