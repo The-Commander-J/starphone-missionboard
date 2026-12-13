@@ -433,7 +433,7 @@ namespace
 		REX::INFO("mission candidates ({}):", g_candidates.size());
 		for (const auto& q : g_candidates)
 			REX::INFO("  {:08X} {:<40} stage {:3} {} {} {} {} {} name '{}'", q.id, q.edid, q.stage, q.running() ? "RUN" : "---", q.filled ? "FILLED" : "      ",
-				InLog(q) ? "LOG" : "   ", State(q) == 0 ? "BOARD" : State(q) == 1 ? "ACCEPTED" : "", Kind(q.edid), q.name);
+				InLog(q) ? "LOG" : "   ", State(q) == 0 ? "BOARD" : State(q) == 1 ? "ACCEPTED" : State(q) == 3 ? "PICKUP" : "", Kind(q.edid), q.name);
 	}
 
 	// ---- pages ----
@@ -521,7 +521,9 @@ namespace
 		if (State(*q) == 0) {
 			blocks.push_back({ { "link", "Annehmen" }, { "to", "accept:" + Hex(q->id) }, { "sub", "MissionAccepted wie am Terminal, sonst setstage" } });
 			blocks.push_back({ { "link", "Annehmen nur per setstage (Test)" }, { "to", "acceptstage:" + Hex(q->id) }, { "sub", std::format("setstage auf {}", g_config.acceptStage_) } });
-		} else if (!q->running())
+		} else if (State(*q) == 3)
+			blocks.push_back({ { "note", "Fracht oder Passagiere: annehmen nur an einer Siedlung oder Station, wo du sie abholen kannst." } });
+		else if (!q->running())
 			blocks.push_back({ { "note", "Läuft nicht: steht nicht auf dem Board, Annehmen nicht möglich." } });
 		blocks.push_back({ { "link", "Ziele vom Handy ins Log" }, { "to", "objectives:" + Hex(q->id) }, { "sub", "Fetch quest:<id>" } });
 		blocks.push_back({ { "link", "Zurück" }, { "to", "home" } });
@@ -548,6 +550,10 @@ namespace
 	{
 		const Quest* q = FindCandidate(a_id);
 		if (!q) return;
+		if (State(*q) != 0) {
+			REX::INFO("accept {:08X} '{}': not on the board here (state {}), nothing done", q->id, q->edid, State(*q));
+			return;
+		}
 		// the form ID: the console does not know every editor ID (Fleet Link: "FC_QUST_Manager not found")
 		const std::string ref = Hex(q->id);
 		std::string       cmd = a_setStage ? g_config.acceptStage : g_config.accept;
