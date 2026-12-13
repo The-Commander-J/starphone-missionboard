@@ -1,4 +1,4 @@
-// StarPhone Mission Board 0.0.5 (prototype): finds the mission board quests of the game and shows them on the
+// StarPhone Mission Board 0.0.6 (prototype): finds the mission board quests of the game and shows them on the
 // StarPhone Pro Max as a plain list page, so they can be compared in the game with the real mission board.
 //
 // What it reads (to be checked in the game; the log says what was found):
@@ -10,8 +10,8 @@
 //     current stage = uint16 at 0x328, running = bit 0 of the byte at 0x32A. The QUEST_DATA of CommonLibSF (0x108) is a
 //     pointer in this game version, and TESQuest::IsStageDone has no address.
 //   - on the board: running at the ready stage (MissionQuestScript.ReadyStage = 5), not yet at the accept stage (10),
-//     and filled: the pointer at 0x32C is set. In the test of 0.0.4 about 60 mission quests ran at stage 5, but only
-//     the 13 with that pointer took setstage 10 (MB_Bounty03_FCR02 did, MB_Bounty01Far / 02Local did not).
+//     and filled: the pointer at 0x330 is set. In the tests of 0.0.4 / 0.0.5 about 60 mission quests ran at stage 5,
+//     but only those with that pointer took setstage 10 (0.0.5 read 0x32C, whose low bytes are set on others too).
 //
 // Accept (test): the console line [commands] accept from StarPhoneMissionBoard.ini, as the board does it
 // (MissionQuestScript.MissionAccepted(true)), run through Debug.ExecuteConsole as in Squad Link and Fleet Link.
@@ -41,7 +41,7 @@
 
 namespace
 {
-	constexpr const char* kVersion = "0.0.5";
+	constexpr const char* kVersion = "0.0.6";
 	constexpr const char* kAppId = "missionboard";
 	constexpr const char* kIniPath = "Data\\SFSE\\Plugins\\StarPhoneMissionBoard.ini";
 
@@ -67,7 +67,7 @@ namespace
 		std::string              acceptStage = "setstage {quest} {stage}";  // second way to accept, for the test
 		std::uint32_t            stageOffset = 0x328;  // uint16: current stage
 		std::uint32_t            runningOffset = 0x32A;  // byte, bit 0: running
-		std::uint32_t            dataOffset = 0x32C;     // pointer, set once the mission is filled (ready for the board)
+		std::uint32_t            dataOffset = 0x330;     // pointer, set once the mission is filled (ready for the board)
 		int                      readyStage = 5;    // MissionQuestScript.ReadyStage
 		int                      acceptStage_ = 10;  // MissionQuestScript.AcceptStage
 	} g_config;
@@ -104,7 +104,7 @@ namespace
 		  << "stage_offset=0x328\n"
 		  << "running_offset=0x32A\n"
 		  << "; a pointer that is set once a mission is filled and can be taken (0 = do not check)\n"
-		  << "data_offset=0x32C\n"
+		  << "filled_offset=0x330\n"
 		  << "; MissionQuestScript: ReadyStage (on the board) and AcceptStage (accepted)\n"
 		  << "ready_stage=5\n"
 		  << "accept_stage=10\n";
@@ -139,7 +139,7 @@ namespace
 			else if (key == "accept_setstage" && !val.empty()) g_config.acceptStage = val;
 			else if (key == "stage_offset") g_config.stageOffset = std::uint32_t(std::strtoul(val.c_str(), nullptr, 0));
 			else if (key == "running_offset") g_config.runningOffset = std::uint32_t(std::strtoul(val.c_str(), nullptr, 0));
-			else if (key == "data_offset") g_config.dataOffset = std::uint32_t(std::strtoul(val.c_str(), nullptr, 0));
+			else if (key == "filled_offset") g_config.dataOffset = std::uint32_t(std::strtoul(val.c_str(), nullptr, 0));
 			else if (key == "ready_stage") g_config.readyStage = std::atoi(val.c_str());
 			else if (key == "accept_stage") g_config.acceptStage_ = std::atoi(val.c_str());
 		}
