@@ -37,13 +37,17 @@ logisch bleibt, bietet die App Missionen aus `[scan] pickup` (Fracht, Passagiere
 Abholort bist: Dein Ort oder einer seiner übergeordneten Orte hat das passende Quell-Schlüsselwort des Spiels (z. B. `Mission_CargoSource`)
 (New Atlantis hat sie, The Den nicht; im Schiff zählt der Ort nicht). Sonst nennt die Übersicht nur ihre Zahl.
 
-## Seiten
+## Seiten (gezeichnet, Entwurf v2)
 
-- **Übersicht**: Ort und System, dann die Kategorien mit Anzahl: *Alle*, *Kampf* (Kopfgeld, Schiffe, Säubern, Rettung),
-  *Transport* (Fracht, Passagiere, Versorgung), *Erkundung* (Vermessung), *Verdeckt* (Hacken, Sabotage, Schmuggel,
-  Diebstahl), *Angenommen*. „+n“ = nur am Abholort. *Neu einlesen*, *Rohdaten ins Log*.
-- **Kategorie**: die Missionen auf dem Board, darunter die, die es nur am Abholort gibt.
-- **Mission**: alle gelesenen Werte, *Annehmen (Test)* und *Ziele vom Handy ins Log*.
+Die App zeichnet ihre Seiten selbst auf das Display (Canvas-Seite, `src/core/board.cpp`, Schrift über stb_truetype).
+
+- **Übersicht**: oben Ort | System und Datum, darunter sechs Kacheln mit Anzahl: *Alle*, *Kampf*, *Transport*
+  (Koffer), *Erkundung*, *Verdeckt*, *Angenommen*. „+n“ = nur am Abholort. Darunter *Neu einlesen* und
+  *Rohdaten ins Log*, unten ob der Ort ein Abholort ist. Pfeiltasten wählen, Enter öffnet, Zurück verlässt die App.
+- **Kategorie**: Filter-Reiter nach Art (←→), links die Missionen (↑↓; nur am Abholort grau und unten), rechts die
+  Details. Enter wählt *Annehmen*, ein zweites Enter nimmt an, Zurück bricht ab bzw. geht zur Übersicht.
+
+Test der Zeichnung ohne Spiel: `xmake build BoardTest && xmake run BoardTest <Ordner> [Schriftdatei]` schreibt PNGs.
 
 ## Einstellungen: `Data\SFSE\Plugins\StarPhoneMissionBoard.ini`
 

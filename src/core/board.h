@@ -1,0 +1,82 @@
+// The Mission Board as a drawn page (Entwurf v2): a start page of category tiles, and per category a list of missions
+// with filter tabs and a detail panel. Plain C++ without game or Windows headers, so the test draws it on Linux.
+#pragma once
+
+#include "core/canvas.h"
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace MB
+{
+	// one mission as the plugin read it from the game
+	struct Mission
+	{
+		uint32_t    id = 0;
+		std::string title, kind, edid;  // kind: "Kopfgeld", "Fracht" ... (the filter tabs)
+		int         category = 4;       // 0 Kampf, 1 Transport, 2 Erkundung, 3 Verdeckt, 4 Sonstige
+		int         state = 0;          // 0 on the board, 1 accepted, 3 only at a pickup place
+		int         stage = 0;
+	};
+
+	struct BoardData
+	{
+		std::string          place, system, date;
+		std::string          pickupNote;  // under the tiles: where cargo and passengers can be taken here
+		bool                 atPickup = false;
+		std::vector<Mission> missions;
+		std::string          version, fault;
+	};
+
+	// what a key asks the plugin to do
+	struct Action
+	{
+		enum Type { kNone, kAccept, kRefresh, kRawDump } type = kNone;
+		uint32_t id = 0;
+	};
+
+	inline constexpr int kAll = 8, kAccepted = 9;
+
+	class Board
+	{
+	public:
+		// a key (STARPHONE_KEY_* 1 up, 2 down, 3 left, 4 right, 5 enter, 6 back); false: not used (Back on the start
+		// page leaves the app)
+		bool Key(int a_key, Action& a_action);
+
+		// the page as a picture of a_w x a_h
+		Image Draw(const BoardData& a_data, int a_w, int a_h);
+
+		void Home() { m_view = 0; }
+		bool AtHome() const { return m_view == 0; }
+
+	private:
+		struct Tab
+		{
+			std::string name;
+			int         n = 0;
+		};
+		std::vector<const Mission*> Rows(const BoardData& a_data) const;  // the category's missions under the tab
+		std::vector<Tab>            Tabs(const BoardData& a_data) const;
+		void                        Clamp(const BoardData& a_data);
+
+		void DrawHeader(Canvas& c, float s, const BoardData& d, const std::string& a_title, const std::string& a_count);
+		void DrawHome(Canvas& c, float s, const BoardData& d);
+		void DrawCategory(Canvas& c, float s, const BoardData& d);
+		void DrawFoot(Canvas& c, float s, const std::string& a_left, const std::vector<std::pair<std::string, std::string>>& a_keys);
+
+		int m_view = 0;      // 0 start, 1 category
+		int m_tile = 0;      // start: 0..5 tiles, 6 "Neu einlesen", 7 "Rohdaten"
+		int m_cat = kAll;    // the open category
+		int m_tab = 0;       // filter tab
+		int m_row = 0;       // selected mission
+		int m_scroll = 0;    // first row shown
+		int m_focus = 0;     // 0 list, 1 "Annehmen" in the panel
+
+		// copied from the last Draw, for Key
+		int      m_rowCount = 0, m_tabCount = 1;
+		uint32_t m_selId = 0;
+		int      m_selState = -1;
+	};
+}

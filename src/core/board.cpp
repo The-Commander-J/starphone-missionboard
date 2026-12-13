@@ -1,0 +1,470 @@
+#include "core/board.h"
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+
+namespace MB
+{
+	namespace
+	{
+		// Entwurf v2 colours
+		constexpr Rgb kBg{ 14, 19, 27 }, kBgLow{ 10, 14, 20 }, kGridLine{ 22, 28, 37 }, kRule{ 42, 49, 60 }, kTile{ 18, 25, 34 },
+			kTileBorder{ 35, 44, 56 }, kTileLabel{ 24, 32, 43 }, kAmber{ 224, 162, 58 }, kText{ 232, 234, 238 }, kSoft{ 207, 212, 218 },
+			kMuted{ 143, 150, 162 }, kFaint{ 107, 116, 130 }, kOff{ 74, 82, 94 }, kGreen{ 79, 194, 122 }, kGreenDark{ 44, 74, 47 },
+			kGreenLine{ 52, 150, 88 }, kGold{ 243, 198, 62 }, kSel{ 242, 242, 242 }, kRow{ 18, 25, 34 }, kRowSel{ 31, 42, 54 },
+			kButton{ 20, 27, 36 }, kButtonLine{ 47, 57, 70 }, kDark{ 14, 19, 27 }, kLabelDark{ 58, 42, 16 };
+
+		constexpr int kTileCat[6] = { kAll, 0, 1, 2, 3, kAccepted };
+		const char*   kTileName[6] = { "ALLE", "KAMPF", "TRANSPORT", "ERKUNDUNG", "VERDECKT", "ANGENOMMEN" };
+		const char*   kTileSub[6] = { "", "Kopfgeld · Schiffe · Säubern", "Fracht · Passagiere · Versorgung", "Vermessung",
+			  "Hacken · Sabotage · Schmuggel", "" };
+		const char*   kCatName[5] = { "KAMPF", "TRANSPORT", "ERKUNDUNG", "VERDECKT", "SONSTIGE" };
+
+		std::string Upper(std::string a_s)
+		{
+			for (auto& ch : a_s)
+				if (ch >= 'a' && ch <= 'z') ch = char(ch - 32);
+			// the umlauts the board uses
+			for (auto [lo, up] : { std::pair{ "ä", "Ä" }, { "ö", "Ö" }, { "ü", "Ü" } })
+				for (std::size_t p; (p = a_s.find(lo)) != std::string::npos;) a_s.replace(p, 2, up);
+			return a_s;
+		}
+
+		// ---- strokes: anti-aliased by the distance to the line ----
+
+		struct Pen
+		{
+			Canvas& c;
+			float   ox, oy, k;  // icon origin and scale (icon units -> pixels)
+			float   w;          // stroke width in pixels
+			Rgb     col;
+
+			void Seg(float x0, float y0, float x1, float y1) const
+			{
+				x0 = ox + x0 * k, y0 = oy + y0 * k, x1 = ox + x1 * k, y1 = oy + y1 * k;
+				const float r = w * 0.5f;
+				const int   minx = int(std::floor(std::min(x0, x1) - r - 1)), maxx = int(std::ceil(std::max(x0, x1) + r + 1));
+				const int   miny = int(std::floor(std::min(y0, y1) - r - 1)), maxy = int(std::ceil(std::max(y0, y1) + r + 1));
+				const float dx = x1 - x0, dy = y1 - y0, len2 = std::max(dx * dx + dy * dy, 1e-6f);
+				for (int y = miny; y <= maxy; ++y)
+					for (int x = minx; x <= maxx; ++x) {
+						const float px = float(x) + 0.5f, py = float(y) + 0.5f;
+						const float t = std::clamp(((px - x0) * dx + (py - y0) * dy) / len2, 0.0f, 1.0f);
+						const float ex = px - (x0 + t * dx), ey = py - (y0 + t * dy);
+						const float a = std::clamp(r + 0.5f - std::sqrt(ex * ex + ey * ey), 0.0f, 1.0f);
+						if (a > 0) c.Blend(x, y, col, a);
+					}
+			}
+			// an ellipse outline (a circle when rx == ry)
+			void Ellipse(float cx, float cy, float rx, float ry) const
+			{
+				const int n = 48;
+				for (int i = 0; i < n; ++i) {
+					const float a0 = 6.2831853f * float(i) / n, a1 = 6.2831853f * float(i + 1) / n;
+					Seg(cx + rx * std::cos(a0), cy + ry * std::sin(a0), cx + rx * std::cos(a1), cy + ry * std::sin(a1));
+				}
+			}
+			void Rect(float x, float y, float w_, float h_) const
+			{
+				Seg(x, y, x + w_, y), Seg(x + w_, y, x + w_, y + h_), Seg(x + w_, y + h_, x, y + h_), Seg(x, y + h_, x, y);
+			}
+			// a quadratic curve
+			void Quad(float x0, float y0, float cx, float cy, float x1, float y1) const
+			{
+				float px = x0, py = y0;
+				for (int i = 1; i <= 16; ++i) {
+					const float t = float(i) / 16, u = 1 - t;
+					const float x = u * u * x0 + 2 * u * t * cx + t * t * x1, y = u * u * y0 + 2 * u * t * cy + t * t * y1;
+					Seg(px, py, x, y);
+					px = x, py = y;
+				}
+			}
+		};
+
+		// the tile icons, drawn in a 56 x 56 box (as the SVG symbols of Entwurf v2)
+		void DrawIcon(Canvas& c, int a_icon, float x, float y, float a_size, Rgb col)
+		{
+			const float k = a_size / 56.0f;
+			Pen         p{ c, x, y, k, std::max(1.5f, 2.2f * k), col };
+			switch (a_icon) {
+			case 0:  // all: four squares
+				p.Rect(8, 8, 16, 16), p.Rect(32, 8, 16, 16), p.Rect(8, 32, 16, 16), p.Rect(32, 32, 16, 16);
+				break;
+			case 1:  // combat: crosshair
+				p.Ellipse(28, 28, 17, 17), p.Ellipse(28, 28, 8, 8);
+				p.Seg(28, 4, 28, 18), p.Seg(28, 38, 28, 52), p.Seg(4, 28, 18, 28), p.Seg(38, 28, 52, 28);
+				break;
+			case 2:  // transport: a suitcase (Michael: Koffer statt LKW)
+				p.Rect(7, 18, 42, 28);
+				p.Seg(21, 18, 21, 11), p.Seg(21, 11, 35, 11), p.Seg(35, 11, 35, 18);
+				p.Seg(16, 18, 16, 46), p.Seg(40, 18, 40, 46);
+				p.Seg(25, 30, 31, 30);
+				break;
+			case 3:  // exploration: compass
+				p.Ellipse(28, 28, 20, 20);
+				p.Seg(28, 8, 28, 14), p.Seg(28, 42, 28, 48), p.Seg(8, 28, 14, 28), p.Seg(42, 28, 48, 28);
+				p.Seg(22, 34, 26, 24), p.Seg(26, 24, 36, 20), p.Seg(36, 20, 32, 30), p.Seg(32, 30, 22, 34);
+				break;
+			case 4:  // covert: crossed-out eye
+				p.Quad(10, 30, 28, 12, 46, 30), p.Quad(10, 30, 28, 48, 46, 30);
+				p.Ellipse(28, 30, 6, 6), p.Seg(8, 12, 48, 48);
+				break;
+			case 5:  // accepted: clipboard with a tick
+				p.Rect(12, 8, 32, 40);
+				p.Seg(20, 20, 36, 20), p.Seg(20, 28, 36, 28), p.Seg(20, 36, 28, 36);
+				p.Seg(30, 38, 34, 42), p.Seg(34, 42, 42, 32);
+				break;
+			default:  // globe
+				p.Ellipse(28, 28, 24, 24), p.Ellipse(28, 28, 11, 24);
+				p.Seg(4, 28, 52, 28), p.Seg(8, 16, 48, 16), p.Seg(8, 40, 48, 40);
+				break;
+			}
+		}
+
+		Rgb KindColor(const Mission& m)
+		{
+			if (m.state == 3) return kOff;
+			const std::string& k = m.kind;
+			if (k == "Kopfgeld") return { 214, 66, 44 };
+			if (k == "Schiffsjagd" || k == "Piraterie") return { 198, 154, 240 };
+			if (k == "Säubern" || k == "Rettung") return { 240, 166, 74 };
+			switch (m.category) {
+			case 1: return kGreen;
+			case 2: return { 74, 159, 224 };
+			case 3: return kGold;
+			default: return kMuted;
+			}
+		}
+
+		std::string StateText(const Mission& m)
+		{
+			switch (m.state) {
+			case 0: return "Auf dem Board";
+			case 1: return std::format("Angenommen (Stufe {})", m.stage);
+			case 3: return "Nur am Abholort";
+			default: return "–";
+			}
+		}
+	}
+
+	std::vector<Board::Tab> Board::Tabs(const BoardData& d) const
+	{
+		std::vector<Tab> tabs{ { "ALLE", 0 } };
+		for (const auto& m : d.missions) {
+			const bool mine = m_cat == kAccepted ? m.state == 1 : (m.state == 0 || m.state == 3) && (m_cat == kAll || m.category == m_cat);
+			if (!mine) continue;
+			++tabs[0].n;
+			if (m_cat == kAll || m_cat == kAccepted) continue;  // no kind tabs on "Alle" and "Angenommen": too many
+			const std::string name = Upper(m.kind);
+			auto              it = std::find_if(tabs.begin() + 1, tabs.end(), [&](const Tab& t) { return t.name == name; });
+			if (it == tabs.end()) tabs.push_back({ name, 1 });
+			else ++it->n;
+		}
+		if (tabs.size() > 5) tabs.resize(5);
+		return tabs;
+	}
+
+	std::vector<const Mission*> Board::Rows(const BoardData& d) const
+	{
+		const auto                  tabs = Tabs(d);
+		const std::string           tab = m_tab > 0 && m_tab < int(tabs.size()) ? tabs[m_tab].name : "";
+		std::vector<const Mission*> rows;
+		for (int pass = 0; pass < 2; ++pass)  // on the board first, then the ones only at a pickup place
+			for (const auto& m : d.missions) {
+				const bool mine = m_cat == kAccepted ? m.state == 1 : (m_cat == kAll || m.category == m_cat);
+				if (!mine) continue;
+				if (m_cat != kAccepted && m.state != (pass == 0 ? 0 : 3)) continue;
+				if (m_cat == kAccepted && pass == 1) continue;
+				if (!tab.empty() && Upper(m.kind) != tab) continue;
+				rows.push_back(&m);
+			}
+		return rows;
+	}
+
+	void Board::Clamp(const BoardData& d)
+	{
+		m_tabCount = int(Tabs(d).size());
+		m_tab = std::clamp(m_tab, 0, m_tabCount - 1);
+		const auto rows = Rows(d);
+		m_rowCount = int(rows.size());
+		m_row = std::clamp(m_row, 0, std::max(0, m_rowCount - 1));
+		m_selId = rows.empty() ? 0 : rows[m_row]->id;
+		m_selState = rows.empty() ? -1 : rows[m_row]->state;
+		if (m_selState != 0) m_focus = 0;
+	}
+
+	bool Board::Key(int a_key, Action& a_action)
+	{
+		a_action = {};
+		enum { kUp = 1, kDown, kLeft, kRight, kEnter, kBack };
+		if (m_view == 0) {
+			switch (a_key) {
+			case kUp:
+				if (m_tile >= 6) m_tile = 3 + (m_tile - 6) * 2;  // back to the lower tiles
+				else if (m_tile >= 3) m_tile -= 3;
+				return true;
+			case kDown:
+				if (m_tile < 3) m_tile += 3;
+				else if (m_tile < 6) m_tile = m_tile == 3 ? 6 : 7;
+				return true;
+			case kLeft:
+				if (m_tile == 7) m_tile = 6;
+				else if (m_tile % 3 && m_tile < 6) --m_tile;
+				return true;
+			case kRight:
+				if (m_tile == 6) m_tile = 7;
+				else if (m_tile % 3 != 2 && m_tile < 6) ++m_tile;
+				return true;
+			case kEnter:
+				if (m_tile == 6) a_action.type = Action::kRefresh;
+				else if (m_tile == 7) a_action.type = Action::kRawDump;
+				else m_view = 1, m_cat = kTileCat[m_tile], m_tab = 0, m_row = 0, m_scroll = 0, m_focus = 0;
+				return true;
+			default:
+				return false;  // Back leaves the app
+			}
+		}
+		switch (a_key) {
+		case kUp:
+			if (m_focus == 0 && m_row > 0) --m_row;
+			return true;
+		case kDown:
+			if (m_focus == 0 && m_row + 1 < m_rowCount) ++m_row;
+			return true;
+		case kLeft:
+			if (m_focus == 1) m_focus = 0;
+			else if (m_tab > 0) --m_tab, m_row = 0, m_scroll = 0;
+			return true;
+		case kRight:
+			if (m_focus == 0 && m_tab + 1 < m_tabCount) ++m_tab, m_row = 0, m_scroll = 0;
+			return true;
+		case kEnter:
+			if (m_selState != 0) return true;
+			if (m_focus == 0) m_focus = 1;  // first Enter: the "Annehmen" button, the second one takes the mission
+			else a_action = { Action::kAccept, m_selId }, m_focus = 0;
+			return true;
+		case kBack:
+			if (m_focus == 1) m_focus = 0;
+			else m_view = 0;
+			return true;
+		default:
+			return false;
+		}
+	}
+
+	void Board::DrawHeader(Canvas& c, float s, const BoardData& d, const std::string& a_title, const std::string& a_count)
+	{
+		const int pad = int(30 * s), W = c.W();
+		DrawIcon(c, 9, float(pad), 16 * s, 40 * s, kAmber);
+		const int   tx = pad + int(52 * s);
+		std::string place = Upper(d.place.empty() ? "?" : d.place);
+		const int   pw = c.Text(tx, int(17 * s), c.Fit(place, 12 * s, int(260 * s)), 12 * s, kAmber);
+		if (!d.system.empty() && Upper(d.system) != place) c.Text(tx + pw, int(17 * s), c.Fit("  |  " + Upper(d.system), 12 * s, int(200 * s)), 12 * s, kFaint);
+		const int hw = c.Text(tx, int(33 * s), a_title, 24 * s, kText);
+		if (!a_count.empty()) c.Text(tx + hw + int(10 * s), int(41 * s), a_count, 15 * s, kMuted);
+		if (!d.date.empty()) {
+			const std::string date = c.Fit(d.date, 12 * s, int(150 * s));
+			c.Text(W - pad - c.TextWidth(date, 12 * s), int(22 * s), date, 12 * s, kSoft);
+		}
+		c.Fill(pad, int(66 * s), W - 2 * pad, std::max(1, int(s)), kRule);
+	}
+
+	void Board::DrawFoot(Canvas& c, float s, const std::string& a_left, const std::vector<std::pair<std::string, std::string>>& a_keys)
+	{
+		const int pad = int(30 * s), W = c.W(), y = c.H() - int(56 * s);
+		c.Fill(pad, y, W - 2 * pad, std::max(1, int(s)), kRule);
+		const float f = 14 * s, ty = float(y) + 17 * s;
+		int         x = W - pad;
+		for (auto it = a_keys.rbegin(); it != a_keys.rend(); ++it) {
+			x -= c.TextWidth(it->second, f);
+			c.Text(x, int(ty), it->second, f, kText);
+			const int kw = c.TextWidth(it->first, 12 * s) + int(10 * s);
+			x -= kw + int(6 * s);
+			c.Frame(x, int(ty - 2 * s), kw, int(20 * s), std::max(1, int(1.5f * s)), kText);
+			c.Text(x + int(5 * s), int(ty + 1 * s), it->first, 12 * s, kText);
+			x -= int(16 * s);
+		}
+		if (!a_left.empty()) c.Text(pad, int(ty + 2 * s), c.Fit(a_left, 12 * s, x - pad - int(8 * s)), 12 * s, kMuted);
+	}
+
+	void Board::DrawHome(Canvas& c, float s, const BoardData& d)
+	{
+		DrawHeader(c, s, d, "MISSION BOARD", "");
+		int board = 0, accepted = 0, later = 0, cat[5] = {}, catLater[5] = {};
+		for (const auto& m : d.missions) {
+			if (m.state == 0) ++board, ++cat[m.category];
+			if (m.state == 3) ++later, ++catLater[m.category];
+			if (m.state == 1) ++accepted;
+		}
+		const int pad = int(30 * s), gap = int(8 * s), W = c.W();
+		const int tw = (W - 2 * pad - 2 * gap) / 3, th = int(150 * s), y0 = int(80 * s);
+		for (int i = 0; i < 6; ++i) {
+			const int  x = pad + (i % 3) * (tw + gap), y = y0 + (i / 3) * (th + gap);
+			const int  catI = kTileCat[i];
+			const int  n = catI == kAll ? board : catI == kAccepted ? accepted : cat[catI];
+			const int  nl = catI == kAll ? later : catI == kAccepted ? 0 : catLater[catI];
+			const bool sel = m_tile == i, dim = n == 0 && nl > 0, acc = catI == kAccepted;
+			c.Fill(x, y, tw, th, kTile, 0.92f);
+			c.Frame(x, y, tw, th, std::max(1, int(s)), kTileBorder);
+			if (sel) c.Frame(x - int(4 * s), y - int(4 * s), tw + int(8 * s), th + int(8 * s), std::max(2, int(2 * s)), kSel);
+			const int lh = int(42 * s);
+			const Rgb ic = dim ? kOff : acc ? kGreen : kAmber;
+			const float is = 52 * s;
+			DrawIcon(c, i, float(x) + (float(tw) - is) / 2, float(y) + (float(th - lh) - is) / 2, is, ic);
+			// the count at the bottom right of the picture part
+			const std::string more = nl ? std::format(" +{}", nl) : "";
+			const std::string num = std::to_string(n);
+			const int         mw = more.empty() ? 0 : c.TextWidth(more, 11 * s);
+			const int         nx = x + tw - int(9 * s) - mw - c.TextWidth(num, 14 * s), ny = y + th - lh - int(22 * s);
+			c.Text(nx, ny, num, 14 * s, dim ? kFaint : acc ? kGreen : kAmber);
+			if (!more.empty()) c.Text(x + tw - int(9 * s) - mw, ny + int(2 * s), more, 11 * s, kFaint);
+			// the label bar
+			c.Fill(x + 1, y + th - lh, tw - 2, lh - 1, sel ? kAmber : kTileLabel, sel ? 1.0f : 0.8f);
+			std::string sub = kTileSub[i];
+			if (nl) sub = std::format("{} nur am Abholort", nl);
+			const Rgb lc = sel ? kDark : dim ? kFaint : kSoft;
+			const int ly = y + th - lh + (sub.empty() ? int(13 * s) : int(6 * s));
+			c.TextCentered(x + tw / 2, ly, kTileName[i], 12 * s, lc);
+			if (!sub.empty()) {
+				const std::string fit = c.Fit(sub, 9 * s, tw - int(8 * s));
+				c.TextCentered(x + tw / 2, ly + int(17 * s), fit, 9 * s, sel ? kLabelDark : kMuted);
+			}
+		}
+		// two small buttons under the tiles
+		const int by = y0 + 2 * th + gap + int(12 * s), bh = int(26 * s);
+		int       bx = pad;
+		for (int b = 0; b < 2; ++b) {
+			const char* label = b == 0 ? "Neu einlesen" : "Rohdaten ins Log";
+			const int   bw = c.TextWidth(label, 12 * s) + int(18 * s);
+			const bool  sel = m_tile == 6 + b;
+			c.Fill(bx, by, bw, bh, kButton);
+			c.Frame(bx, by, bw, bh, std::max(1, int(s)), kButtonLine);
+			if (sel) c.Frame(bx - int(2 * s), by - int(2 * s), bw + int(4 * s), bh + int(4 * s), std::max(2, int(2 * s)), kSel);
+			c.Text(bx + int(9 * s), by + int(6 * s), label, 12 * s, kSoft);
+			bx += bw + int(10 * s);
+		}
+		std::string info = "Prototyp " + d.version;
+		if (!d.fault.empty()) info += " · Lesefehler: " + d.fault;
+		c.Text(bx + int(4 * s), by + int(7 * s), c.Fit(info, 10 * s, W - pad - bx - int(4 * s)), 10 * s, kFaint);
+
+		DrawFoot(c, s, d.pickupNote, m_tile >= 6 ? std::vector<std::pair<std::string, std::string>>{ { "Enter", "Ausführen" } }
+		                                           : std::vector<std::pair<std::string, std::string>>{ { "↑↓←→", "Wählen" }, { "Enter", "Öffnen" } });
+	}
+
+	void Board::DrawCategory(Canvas& c, float s, const BoardData& d)
+	{
+		const auto  tabs = Tabs(d);
+		const auto  rows = Rows(d);
+		std::string title = m_cat == kAll ? "ALLE MISSIONEN" : m_cat == kAccepted ? "ANGENOMMEN" : kCatName[std::clamp(m_cat, 0, 4)];
+		DrawHeader(c, s, d, title, std::to_string(tabs[0].n));
+		const int pad = int(30 * s), W = c.W();
+
+		// filter tabs
+		int tx = pad, ty = int(76 * s);
+		for (int i = 0; i < int(tabs.size()); ++i) {
+			const std::string label = std::format("{} {}", tabs[i].name, tabs[i].n);
+			const int         w = c.TextWidth(label, 11 * s) + int(18 * s), h = int(22 * s);
+			if (tx + w > W - pad) break;
+			if (i == m_tab) c.Fill(tx, ty, w, h, kAmber);
+			c.Frame(tx, ty, w, h, std::max(1, int(s)), i == m_tab ? kAmber : kRule);
+			c.Text(tx + int(9 * s), ty + int(4 * s), label, 11 * s, i == m_tab ? kDark : kMuted);
+			tx += w + int(6 * s);
+		}
+
+		// the list
+		const int lx = pad, ly = int(108 * s), lw = int(262 * s), rh = int(44 * s), rg = int(3 * s);
+		const int listBottom = c.H() - int(66 * s);
+		const int visible = std::max(1, (listBottom - ly) / (rh + rg));
+		if (m_row < m_scroll) m_scroll = m_row;
+		if (m_row >= m_scroll + visible) m_scroll = m_row - visible + 1;
+		m_scroll = std::clamp(m_scroll, 0, std::max(0, int(rows.size()) - visible));
+		if (rows.empty())
+			c.Text(lx, ly + int(8 * s), m_cat == kAccepted ? "Keine angenommenen Missionen." : "Keine Missionen hier.", 13 * s, kMuted);
+		for (int i = m_scroll; i < int(rows.size()) && i < m_scroll + visible; ++i) {
+			const Mission& m = *rows[i];
+			const int      y = ly + (i - m_scroll) * (rh + rg);
+			const bool     sel = i == m_row, later = m.state == 3;
+			c.Fill(lx, y, lw, rh, sel ? kRowSel : kRow, 0.85f);
+			c.Fill(lx, y, int(4 * s), rh, KindColor(m));
+			if (sel) c.Frame(lx - int(2 * s), y - int(2 * s), lw + int(4 * s), rh + int(4 * s), std::max(2, int(2 * s)), m_focus == 0 ? kSel : kFaint);
+			const Rgb   ink = later ? kFaint : kText;
+			std::string sub = m.kind;
+			if (later) sub += " · nur am Abholort";
+			else if (m.state == 1) sub += std::format(" · Stufe {}", m.stage);
+			c.Text(lx + int(12 * s), y + int(7 * s), c.Fit(m.title, 13 * s, lw - int(20 * s)), 13 * s, ink);
+			c.Text(lx + int(12 * s), y + int(26 * s), c.Fit(sub, 10 * s, lw - int(20 * s)), 10 * s, kMuted);
+		}
+		if (int(rows.size()) > visible) {
+			const std::string more = std::format("{}–{} von {}", m_scroll + 1, std::min(int(rows.size()), m_scroll + visible), rows.size());
+			c.Text(lx, listBottom - int(2 * s), more, 10 * s, kFaint);
+		}
+
+		// the detail panel
+		const int px = lx + lw + int(14 * s), py = ly, pw = W - pad - px, ph = listBottom - ly;
+		if (pw > 40 && !rows.empty()) {
+			const Mission& m = *rows[m_row];
+			const Rgb      edge = m.state == 3 ? kOff : m.state == 1 ? kGreen : kAmber;
+			c.Fill(px, py, pw, ph, kTile, 0.92f);
+			c.Fill(px, py, int(3 * s), ph, edge);
+			const int ix = px + int(14 * s), iw = pw - int(24 * s);
+			int       y = py + int(10 * s);
+			c.Text(ix, y, Upper(m.kind) + (m.category < 4 ? " · " + std::string(kCatName[m.category]) : ""), 10 * s, kMuted);
+			y += int(18 * s);
+			for (const auto& line : c.Wrap(m.title, 17 * s, iw, 3)) {
+				c.Text(ix, y, line, 17 * s, kText);
+				y += int(22 * s);
+			}
+			y += int(8 * s);
+			auto kv = [&](const char* a_k, const std::string& a_v, Rgb a_c) {
+				c.Text(ix, y + int(1 * s), a_k, 11 * s, kMuted);
+				c.Text(ix + int(78 * s), y, c.Fit(a_v, 12 * s, iw - int(78 * s)), 12 * s, a_c);
+				y += int(20 * s);
+			};
+			kv("Status", StateText(m), m.state == 1 ? kGreen : m.state == 3 ? kFaint : kSoft);
+			kv("Form-ID", std::format("{:08X}", m.id), kSoft);
+			kv("Editor-ID", m.edid, kSoft);
+			if (m.state == 3) {
+				y += int(6 * s);
+				for (const auto& line : c.Wrap("Fracht und Passagiere werden an einem Ort verladen, an dem das Spiel sie anbietet (z. B. New Atlantis). Lande oder docke dort an, dann kannst du annehmen.", 11 * s, iw, 5)) {
+					c.Text(ix, y, line, 11 * s, { 181, 188, 198 });
+					y += int(16 * s);
+				}
+			}
+			// the button
+			const int   bh = int(28 * s), by = py + ph - bh - int(10 * s);
+			std::string label = m.state == 0 ? "Annehmen" : m.state == 3 ? "Annehmen nur am Abholort" : "Angenommen";
+			const int   bw = std::min(iw, c.TextWidth(label, 12 * s) + int(20 * s));
+			const bool  focus = m_focus == 1 && m.state == 0;
+			c.Fill(ix, by, bw, bh, focus ? kGreenDark : kButton);
+			c.Frame(ix, by, bw, bh, std::max(1, int(s)), focus ? kGreenLine : kButtonLine);
+			if (focus) c.Frame(ix - int(3 * s), by - int(3 * s), bw + int(6 * s), bh + int(6 * s), std::max(2, int(2 * s)), kSel);
+			c.Text(ix + int(10 * s), by + int(7 * s), label, 12 * s, m.state == 0 ? kText : m.state == 1 ? kGreen : kFaint);
+		}
+
+		std::vector<std::pair<std::string, std::string>> keys;
+		if (m_focus == 1) keys = { { "Enter", "Annehmen" }, { "Zurück", "Abbrechen" } };
+		else {
+			if (tabs.size() > 1) keys.push_back({ "←→", "Filter" });
+			keys.push_back({ "↑↓", "Mission" });
+			if (m_selState == 0) keys.push_back({ "Enter", "Annehmen" });
+			keys.push_back({ "Zurück", "Übersicht" });
+		}
+		DrawFoot(c, s, "", keys);
+	}
+
+	Image Board::Draw(const BoardData& d, int a_w, int a_h)
+	{
+		Canvas c(std::max(16, a_w), std::max(16, a_h));
+		const float s = std::min(float(c.W()) / 636.0f, float(c.H()) / 566.0f);
+		// background: dark blue with a faint 40 px grid
+		c.VGradient(0, 0, c.W(), c.H(), kBg, kBgLow);
+		const int step = std::max(8, int(40 * s));
+		for (int x = 0; x < c.W(); x += step) c.Fill(x, 0, 1, c.H(), kGridLine, 0.6f);
+		for (int y = 0; y < c.H(); y += step) c.Fill(0, y, c.W(), 1, kGridLine, 0.6f);
+		if (m_view == 1) Clamp(d);
+		if (m_view == 0) DrawHome(c, s, d);
+		else DrawCategory(c, s, d);
+		return c.Take();
+	}
+}

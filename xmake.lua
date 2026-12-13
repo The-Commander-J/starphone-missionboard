@@ -2,13 +2,17 @@
 includes("lib/commonlibsf")
 
 set_project("StarPhoneMissionBoard")
-set_version("0.0.10")
+set_version("0.1.0")
 set_languages("c++23")
 set_warnings("allextra")
 
 add_rules("mode.debug", "mode.releasedbg")
 
+add_requires("stb")            -- stb_truetype: text on the canvas page
 add_requires("nlohmann_json")
+
+-- the drawn board (no game or Windows headers; also used by the test)
+local core_files = { "src/core/util.cpp", "src/core/canvas.cpp", "src/core/board.cpp" }
 
 target("StarPhoneMissionBoard")
     add_rules("commonlibsf.plugin", {
@@ -16,8 +20,18 @@ target("StarPhoneMissionBoard")
         author = "The-Commander-J",
         description = "Mission boards for StarPhone Pro Max"
     })
-    add_files("src/plugin.cpp")
+    add_files("src/plugin.cpp", core_files)
     add_includedirs("src", "include")
-    add_packages("nlohmann_json")
+    add_packages("stb", "nlohmann_json")
     add_syslinks("user32")
+    add_cxflags("/utf-8")
+
+-- BoardTest: draws every view of the board with made-up missions into PNG files
+--   xmake run BoardTest <scratch folder> [font file]
+target("BoardTest")
+    set_kind("binary")
+    set_default(false)
+    add_files("test/board_test.cpp", core_files)
+    add_includedirs("src")
+    add_packages("stb")
     add_cxflags("/utf-8")
