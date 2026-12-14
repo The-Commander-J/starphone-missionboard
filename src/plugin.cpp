@@ -1,4 +1,4 @@
-// StarPhone Mission Board 0.1.2 (prototype): finds the mission board quests of the game and shows them on the
+// StarPhone Mission Board 0.1.3 (prototype): finds the mission board quests of the game and shows them on the
 // StarPhone Pro Max as a plain list page, so they can be compared in the game with the real mission board.
 //
 // What it reads (to be checked in the game; the log says what was found):
@@ -47,7 +47,7 @@
 
 namespace
 {
-	constexpr const char* kVersion = "0.1.2";
+	constexpr const char* kVersion = "0.1.3";
 	constexpr const char* kAppId = "missionboard";
 	constexpr const char* kIniPath = "Data\\SFSE\\Plugins\\StarPhoneMissionBoard.ini";
 	constexpr const char* kPhoneIni = "Data\\SFSE\\Plugins\\PhoneTest.ini";
@@ -258,17 +258,39 @@ namespace
 			}
 			return 0;
 		};
+		// 0.1.2 found no call in Print. AddString starts with "test rdx, rdx; jz rel32" (48 85 D2 0F 84 ..): those
+		// 9 bytes move into a stub that then goes on at AddString + 9, and AddString jumps to the thunk
+		{
+			std::uint8_t b[9];
+			if (ReadCode(add, b, sizeof(b)) && b[0] == 0x48 && b[1] == 0x85 && b[2] == 0xD2 && b[3] == 0x0F && b[4] == 0x84) {
+				std::int32_t rel;
+				std::memcpy(&rel, b + 5, 4);
+				const std::uint64_t zero = add + 9 + std::intptr_t(rel), cont = add + 9;
+				auto& t = REL::GetTrampoline();
+				auto* stub = static_cast<std::uint8_t*>(t.allocate(36));
+				const std::uint8_t code[] = { 0x48, 0x85, 0xD2, 0x75, 0x0E, 0xFF, 0x25, 0, 0, 0, 0 };
+				std::memcpy(stub, code, sizeof(code));
+				std::memcpy(stub + 11, &zero, 8);
+				const std::uint8_t jmpAbs[] = { 0xFF, 0x25, 0, 0, 0, 0 };
+				std::memcpy(stub + 19, jmpAbs, 6);
+				std::memcpy(stub + 25, &cont, 8);
+				g_origAddString = reinterpret_cast<AddString_t>(stub);
+				(void)t.write_jmp<5>(add, &AddStringThunk);
+				REX::INFO("console capture: AddString detoured (stub {:X})", reinterpret_cast<std::uintptr_t>(stub));
+				return;
+			}
+		}
 		bool           jmp = false;
-		std::uintptr_t site = find(print, 0x200, add, jmp);
+		std::uintptr_t site = find(print, 0x800, add, jmp);
 		if (!site) {  // one call deeper
-			std::vector<std::uint8_t> code(0x205);
+			std::vector<std::uint8_t> code(0x805);
 			if (ReadCode(print, code.data(), code.size()))
-				for (std::size_t i = 0; i < 0x200 && !site; ++i) {
+				for (std::size_t i = 0; i < 0x800 && !site; ++i) {
 					if (code[i] != 0xE8) continue;
 					std::int32_t rel;
 					std::memcpy(&rel, &code[i + 1], 4);
 					const std::uintptr_t callee = print + i + 5 + std::intptr_t(rel);
-					site = find(callee, 0x300, add, jmp);
+					site = find(callee, 0x400, add, jmp);
 				}
 		}
 		if (!site) {
@@ -938,7 +960,7 @@ namespace
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse)
 {
-	SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 64 });
+	SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 256 });
 	if (const auto* msg = SFSE::GetMessagingInterface(); !msg || !msg->RegisterListener(OnMessage)) {
 		REX::ERROR("could not register for SFSE messages");
 	}

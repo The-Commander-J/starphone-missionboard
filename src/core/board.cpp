@@ -272,20 +272,37 @@ namespace MB
 
 	void Board::DrawFoot(Canvas& c, float s, const std::string& a_left, const std::vector<std::pair<std::string, std::string>>& a_keys)
 	{
-		const int pad = int(30 * s), W = c.W(), y = m_h - int(56 * s);
+		const int pad = int(30 * s), W = c.W(), y = m_h - int(46 * s);
+		// the note stands above the bar: the bottom edge of the phone is hard to read
+		if (!a_left.empty()) c.Text(pad, y - int(20 * s), c.Fit(a_left, 12 * s, W - 2 * pad), 12 * s, kMuted);
 		c.Fill(pad, y, W - 2 * pad, std::max(1, int(s)), kRule);
-		const float f = 14 * s, ty = float(y) + 17 * s;
+		const float f = 15 * s, ty = float(y) + 13 * s, bh = 22 * s;
 		int         x = W - pad;
 		for (auto it = a_keys.rbegin(); it != a_keys.rend(); ++it) {
 			x -= c.TextWidth(it->second, f);
-			c.Text(x, int(ty), it->second, f, kText);
-			const int kw = c.TextWidth(it->first, 12 * s) + int(10 * s);
-			x -= kw + int(6 * s);
-			c.Frame(x, int(ty - 2 * s), kw, int(20 * s), std::max(1, int(1.5f * s)), kText);
-			c.Text(x + int(5 * s), int(ty + 1 * s), it->first, 12 * s, kText);
-			x -= int(16 * s);
+			c.Text(x, int(ty + 1 * s), it->second, f, kText);
+			// arrows are drawn (the game's font has them only tiny), other keys written
+			const std::string& key = it->first;
+			std::vector<int>   arrows;
+			for (std::size_t i = 0; i + 2 < key.size() && key.compare(i, 2, "\xE2\x86") == 0; i += 3) arrows.push_back((unsigned char)key[i + 2] - 0x90);  // 0 left, 1 up, 2 right, 3 down
+			const int kw = arrows.empty() ? c.TextWidth(key, 13 * s) + int(12 * s) : int(float(arrows.size()) * 15 * s + 6 * s);
+			x -= kw + int(7 * s);
+			c.Frame(x, int(ty), kw, int(bh), std::max(1, int(1.5f * s)), kText);
+			if (arrows.empty()) c.Text(x + int(6 * s), int(ty + 3 * s), key, 13 * s, kText);
+			else {
+				Pen p{ c, 0, 0, 1, std::max(1.3f, 1.6f * s), kText };
+				for (std::size_t i = 0; i < arrows.size(); ++i) {
+					const float cx = float(x) + 3 * s + 15 * s * float(i) + 7.5f * s, cy = ty + bh / 2, r = 5 * s, h = 3 * s;
+					switch (arrows[i]) {
+					case 0: p.Seg(cx + r, cy, cx - r, cy), p.Seg(cx - r, cy, cx - r + h, cy - h), p.Seg(cx - r, cy, cx - r + h, cy + h); break;
+					case 1: p.Seg(cx, cy + r, cx, cy - r), p.Seg(cx, cy - r, cx - h, cy - r + h), p.Seg(cx, cy - r, cx + h, cy - r + h); break;
+					case 2: p.Seg(cx - r, cy, cx + r, cy), p.Seg(cx + r, cy, cx + r - h, cy - h), p.Seg(cx + r, cy, cx + r - h, cy + h); break;
+					default: p.Seg(cx, cy - r, cx, cy + r), p.Seg(cx, cy + r, cx - h, cy + r - h), p.Seg(cx, cy + r, cx + h, cy + r - h); break;
+					}
+				}
+			}
+			x -= int(18 * s);
 		}
-		if (!a_left.empty()) c.Text(pad, int(ty + 2 * s), c.Fit(a_left, 12 * s, x - pad - int(8 * s)), 12 * s, kMuted);
 	}
 
 	void Board::DrawHome(Canvas& c, float s, const BoardData& d)
@@ -374,7 +391,7 @@ namespace MB
 
 		// the list
 		const int lx = pad, ly = int(108 * s), lw = int(262 * s), rh = int(44 * s), rg = int(3 * s);
-		const int listBottom = m_h - int(66 * s);
+		const int listBottom = m_h - int(58 * s);
 		const int visible = std::max(1, (listBottom - ly) / (rh + rg));
 		if (m_row < m_scroll) m_scroll = m_row;
 		if (m_row >= m_scroll + visible) m_scroll = m_row - visible + 1;
