@@ -1,4 +1,4 @@
-// StarPhone Mission Board 0.2.1 (prototype): finds the mission board quests of the game and shows them on the
+// StarPhone Mission Board 0.2.2 (prototype): finds the mission board quests of the game and shows them on the
 // StarPhone Pro Max as a plain list page, so they can be compared in the game with the real mission board.
 //
 // What it reads (to be checked in the game; the log says what was found):
@@ -53,7 +53,7 @@
 
 namespace
 {
-	constexpr const char* kVersion = "0.2.1";
+	constexpr const char* kVersion = "0.2.2";
 	constexpr const char* kAppId = "missionboard";
 	constexpr const char* kIniPath = "Data\\SFSE\\Plugins\\StarPhoneMissionBoard.ini";
 	constexpr const char* kPhoneIni = "Data\\SFSE\\Plugins\\PhoneTest.ini";
@@ -1043,6 +1043,21 @@ namespace
 		return text.empty() ? text : FillTags(q, text);
 	}
 
+	// the game's detail rows of a mission (title, value with its placeholders filled); empty if not known
+	std::vector<std::pair<std::string, std::string>> GameDetails(const Quest& q)
+	{
+		std::vector<std::pair<std::string, std::string>> out;
+		std::lock_guard                                  lk(g_textLock);
+		const auto                                       it = g_textIds.find(q.id & 0x00FFFFFF);
+		if (it == g_textIds.end() || (q.id >> 24) != 0 || !g_strings.Loaded()) return out;
+		for (const auto& dt : it->second.details) {
+			const std::string title = g_strings.Get(dt[0]), value = g_strings.Get(dt[1]);
+			if (title.empty() || value.empty()) continue;
+			out.emplace_back(title, FillTags(q, value));
+		}
+		return out;
+	}
+
 	// a short text from the kind of mission and what the game filled in (until the game's own text can be read)
 	std::string ShortText(const std::string& a_kind)
 	{
@@ -1111,6 +1126,13 @@ namespace
 			m.category = Category(q);
 			m.state = st;
 			m.stage = q.stage;
+			if (auto rows = GameDetails(q); !rows.empty()) {
+				// the game's rows, then our reward (the game shows it elsewhere on its board)
+				const std::string reward = MB::Tr("Reward", "Belohnung");
+				for (const auto& [k, v] : m.details)
+					if (k == reward) rows.emplace_back(k, v);
+				m.details = std::move(rows);
+			}
 			m.description = GameText(q);
 			if (m.description.empty()) m.description = ShortText(m.kind);
 			d.missions.push_back(std::move(m));

@@ -1,5 +1,7 @@
 #include "core/board.h"
 
+#include "core/util.h"
+
 #include <algorithm>
 #include <cmath>
 #include <format>
@@ -480,7 +482,11 @@ namespace MB
 			std::string sub = KindName(m.kind);
 			if (later) sub += Tr(" · only at a pickup place", " · nur am Abholort");
 			else if (m.state == 1) sub += std::format(" · {} {}", Tr("stage", "Stufe"), m.stage);
-			c.Text(lx + int(12 * s), y + int(7 * s), c.Fit(m.title, 13 * s, lw - int(20 * s)), 13 * s, ink);
+			{
+				float tf = 13 * s;
+				while (tf > 10.5f * s && c.TextWidth(m.title, tf) > lw - int(20 * s)) tf -= 0.5f * s;
+				c.Text(lx + int(12 * s), y + int(7 * s) + int((13 * s - tf) / 2), c.Fit(m.title, tf, lw - int(20 * s)), tf, ink);
+			}
 			c.Text(lx + int(12 * s), y + int(26 * s), c.Fit(sub, 10 * s, lw - int(20 * s)), 10 * s, kMuted);
 		}
 		if (int(rows.size()) > visible) {
@@ -510,9 +516,21 @@ namespace MB
 				y += int(20 * s);
 			};
 			if (!m.description.empty()) {
-				for (const auto& line : c.Wrap(m.description, 12 * s, iw, 4)) {
-					c.Text(ix, y, line, 12 * s, { 181, 188, 198 });
-					y += int(17 * s);
+				// as many lines as fit above the rows and the button; paragraphs of the game's text kept
+				const int rows = int(m.details.size()) + 3;
+				const int below = rows * int(20 * s) + (m.state == 3 ? 6 * int(16 * s) : 0) + int(28 * s) + int(10 * s) + int(16 * s);
+				int       left = std::max(1, (py + ph - below - y) / int(17 * s));
+				std::vector<std::string> paras;
+				for (auto& para : Split(m.description, '\n'))
+					if (!Trim(para).empty()) paras.push_back(para);
+				for (std::size_t pi = 0; pi < paras.size() && left > 0; ++pi) {
+					const auto lines = c.Wrap(paras[pi], 12 * s, iw, left);
+					for (const auto& line : lines) {
+						c.Text(ix, y, line, 12 * s, { 181, 188, 198 });
+						y += int(17 * s);
+					}
+					left -= int(lines.size());
+					if (pi + 1 < paras.size()) y += int(5 * s);
 				}
 				y += int(8 * s);
 			}
