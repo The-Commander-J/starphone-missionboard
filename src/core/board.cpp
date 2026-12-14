@@ -270,29 +270,53 @@ namespace MB
 		c.Fill(pad, int(66 * s), W - 2 * pad, std::max(1, int(s)), kRule);
 	}
 
-	void Board::DrawFoot(Canvas& c, float s, const std::string& a_left, const std::vector<std::pair<std::string, std::string>>& a_keys)
+	// the key bar as the phone draws its own (StarPhone Pro Max prompts, the geometry Fleet Link took over): a rule,
+	// then framed keys with their labels from the right
+	void Board::DrawFoot(Canvas& c, float, const std::string& a_left, const std::vector<std::pair<std::string, std::string>>& a_keys)
 	{
-		const int pad = int(30 * s), W = c.W(), y = m_h - int(46 * s);
-		// the note stands above the bar: the bottom edge of the phone is hard to read
-		if (!a_left.empty()) c.Text(pad, y - int(20 * s), c.Fit(a_left, 12 * s, W - 2 * pad), 12 * s, kMuted);
-		c.Fill(pad, y, W - 2 * pad, std::max(1, int(s)), kRule);
-		const float f = 15 * s, ty = float(y) + 13 * s, bh = 22 * s;
-		int         x = W - pad;
-		for (auto it = a_keys.rbegin(); it != a_keys.rend(); ++it) {
-			x -= c.TextWidth(it->second, f);
-			c.Text(x, int(ty + 1 * s), it->second, f, kText);
-			// arrows are drawn (the game's font has them only tiny), other keys written
-			const std::string& key = it->first;
-			std::vector<int>   arrows;
+		const int   W = c.W(), H = m_h;
+		const float ref = W > H ? std::min(float(H) * 1.07f, float(W) * 737.0f / 775.0f) : float(std::min(W, H));
+		const float gs = ref / 737.0f;
+		const int   pad = int(ref * 0.05f);
+		const float full = float(H) / 0.9235f;
+		const int   promptH = int(full * 0.08f), promptTop = H - promptH - int(full * 0.015f);
+		float       pf = std::max(12.0f, std::min(full * 0.034f, 25.0f * gs));
+		// arrows are drawn (the game's font has them only tiny): their width in a key box
+		auto arrowsOf = [](const std::string& key) {
+			std::vector<int> arrows;
 			for (std::size_t i = 0; i + 2 < key.size() && key.compare(i, 2, "\xE2\x86") == 0; i += 3) arrows.push_back((unsigned char)key[i + 2] - 0x90);  // 0 left, 1 up, 2 right, 3 down
-			const int kw = arrows.empty() ? c.TextWidth(key, 13 * s) + int(12 * s) : int(float(arrows.size()) * 15 * s + 6 * s);
-			x -= kw + int(7 * s);
-			c.Frame(x, int(ty), kw, int(bh), std::max(1, int(1.5f * s)), kText);
-			if (arrows.empty()) c.Text(x + int(6 * s), int(ty + 3 * s), key, 13 * s, kText);
+			return arrows;
+		};
+		auto keyW = [&](const std::string& key, float f) {
+			const auto arrows = arrowsOf(key);
+			return arrows.empty() ? c.TextWidth(key, f * 0.85f) + int(f * 0.8f) : int(float(arrows.size()) * f * 0.75f + f * 0.5f);
+		};
+		auto width = [&](float f) {
+			int w = 0;
+			for (const auto& [key, label] : a_keys) w += c.TextWidth(label, f) + keyW(key, f) + int(f * 0.4f) + int(f * 1.1f);
+			return w;
+		};
+		while (pf > 8.0f && width(pf) > W - 2 * pad) pf *= 0.94f;
+		// the note stands above the bar: the bottom edge of the phone is hard to read
+		if (!a_left.empty()) {
+			const float lf = std::max(10.0f, 13.0f * gs);
+			c.Text(pad, promptTop - int(lf * 1.7f), c.Fit(a_left, lf, W - 2 * pad), lf, kMuted);
+		}
+		c.Fill(pad, promptTop, W - 2 * pad, 1, kRule);
+		const int boxH = int(pf * 1.45f), by = promptTop + (promptH - boxH) / 2;
+		int       x = W - pad;
+		for (auto it = a_keys.rbegin(); it != a_keys.rend(); ++it) {
+			x -= c.TextWidth(it->second, pf);
+			c.Text(x, by + int(pf * 0.2f), it->second, pf, kText);
+			const int kw = keyW(it->first, pf);
+			x -= kw + int(pf * 0.4f);
+			c.Frame(x, by, kw, boxH, 2, kText);
+			const auto arrows = arrowsOf(it->first);
+			if (arrows.empty()) c.Text(x + int(pf * 0.4f), by + int(pf * 0.28f), it->first, pf * 0.85f, kText);
 			else {
-				Pen p{ c, 0, 0, 1, std::max(1.3f, 1.6f * s), kText };
+				Pen p{ c, 0, 0, 1, std::max(1.5f, pf * 0.09f), kText };
 				for (std::size_t i = 0; i < arrows.size(); ++i) {
-					const float cx = float(x) + 3 * s + 15 * s * float(i) + 7.5f * s, cy = ty + bh / 2, r = 5 * s, h = 3 * s;
+					const float cx = float(x) + pf * 0.25f + pf * 0.75f * (float(i) + 0.5f), cy = float(by) + float(boxH) / 2, r = pf * 0.27f, h = pf * 0.16f;
 					switch (arrows[i]) {
 					case 0: p.Seg(cx + r, cy, cx - r, cy), p.Seg(cx - r, cy, cx - r + h, cy - h), p.Seg(cx - r, cy, cx - r + h, cy + h); break;
 					case 1: p.Seg(cx, cy + r, cx, cy - r), p.Seg(cx, cy - r, cx - h, cy - r + h), p.Seg(cx, cy - r, cx + h, cy - r + h); break;
@@ -301,7 +325,7 @@ namespace MB
 					}
 				}
 			}
-			x -= int(18 * s);
+			x -= int(pf * 1.1f);
 		}
 	}
 
@@ -391,7 +415,7 @@ namespace MB
 
 		// the list
 		const int lx = pad, ly = int(108 * s), lw = int(262 * s), rh = int(44 * s), rg = int(3 * s);
-		const int listBottom = m_h - int(58 * s);
+		const int listBottom = m_h - int(float(m_h) / 0.9235f * 0.095f) - int(14 * s);
 		const int visible = std::max(1, (listBottom - ly) / (rh + rg));
 		if (m_row < m_scroll) m_scroll = m_row;
 		if (m_row >= m_scroll + visible) m_scroll = m_row - visible + 1;

@@ -1,4 +1,4 @@
-// StarPhone Mission Board 0.1.3 (prototype): finds the mission board quests of the game and shows them on the
+// StarPhone Mission Board 0.1.4 (prototype): finds the mission board quests of the game and shows them on the
 // StarPhone Pro Max as a plain list page, so they can be compared in the game with the real mission board.
 //
 // What it reads (to be checked in the game; the log says what was found):
@@ -30,6 +30,10 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstdarg>
+#include <cstdio>
 #include <cctype>
 #include <cstddef>
 #include <cstring>
@@ -47,7 +51,7 @@
 
 namespace
 {
-	constexpr const char* kVersion = "0.1.3";
+	constexpr const char* kVersion = "0.1.4";
 	constexpr const char* kAppId = "missionboard";
 	constexpr const char* kIniPath = "Data\\SFSE\\Plugins\\StarPhoneMissionBoard.ini";
 	constexpr const char* kPhoneIni = "Data\\SFSE\\Plugins\\PhoneTest.ini";
@@ -194,6 +198,19 @@ namespace
 	AddString_t       g_origAddString = nullptr;
 	thread_local bool t_capture = false;  // set around our own sqv on the thread that runs it
 	std::string       g_captured;
+	// text the console gets from any thread in the seconds after our sqv (if the game prints it later)
+	std::atomic<std::int64_t> g_lateUntil{ 0 };
+	std::mutex                g_lateLock;
+	std::string               g_late;
+
+	std::int64_t NowMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+
+	void Late(const char* a_text)
+	{
+		if (NowMs() > g_lateUntil.load()) return;
+		std::lock_guard lk(g_lateLock);
+		if (g_late.size() < 16 * 1024) g_late += a_text, g_late += '\n';
+	}
 
 	// copies a C string that may be bad memory; false on a fault
 	bool CopyCString(const void* a_src, char* a_out, std::size_t a_max)
@@ -225,8 +242,35 @@ namespace
 		if (t_capture && g_captured.size() < 64 * 1024) {
 			static char buf[4096];
 			if (CopyCString(b, buf, sizeof(buf))) g_captured += buf;
+		} else if (NowMs() <= g_lateUntil.load()) {
+			char buf[1024];
+			if (CopyCString(b, buf, sizeof(buf))) Late(buf);
 		}
 		g_origAddString(a, b, c, d);
+	}
+
+	// ConsoleLog::Print(this, fmt, va_list): what most console commands print through (0.1.3: sqv did not reach
+	// AddString, only the echo of the command did)
+	using Print_t = void (*)(void*, const char*, std::va_list);
+	Print_t g_origPrint = nullptr;
+
+	void PrintThunk(void* a_log, const char* a_fmt, std::va_list a_args)
+	{
+		if (t_capture && a_fmt && g_captured.size() < 64 * 1024) {
+			static char buf[4096];
+			std::va_list copy;
+			va_copy(copy, a_args);
+			const int n = std::vsnprintf(buf, sizeof(buf), a_fmt, copy);
+			va_end(copy);
+			if (n > 0) g_captured += buf, g_captured += '\n';
+		} else if (a_fmt && NowMs() <= g_lateUntil.load()) {
+			char         buf[1024];
+			std::va_list copy;
+			va_copy(copy, a_args);
+			if (std::vsnprintf(buf, sizeof(buf), a_fmt, copy) > 0) Late(buf);
+			va_end(copy);
+		}
+		g_origPrint(a_log, a_fmt, a_args);
 	}
 
 	std::string HexBytes(const std::uint8_t* a_b, std::size_t a_n)
@@ -258,6 +302,24 @@ namespace
 			}
 			return 0;
 		};
+		// Print starts with "mov [rsp+8], rbx; mov [rsp+10h], rbp; push rsi; push rdi" (12 bytes, nothing relative):
+		// they move into a stub that goes on at Print + 12
+		{
+			static constexpr std::uint8_t kHead[12] = { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x56, 0x57 };
+			std::uint8_t b[12];
+			if (ReadCode(print, b, sizeof(b)) && std::memcmp(b, kHead, sizeof(kHead)) == 0) {
+				auto&               t = REL::GetTrampoline();
+				auto*               stub = static_cast<std::uint8_t*>(t.allocate(32));
+				const std::uint64_t cont = print + 12;
+				const std::uint8_t  jmpAbs[] = { 0xFF, 0x25, 0, 0, 0, 0 };
+				std::memcpy(stub, kHead, 12);
+				std::memcpy(stub + 12, jmpAbs, 6);
+				std::memcpy(stub + 18, &cont, 8);
+				g_origPrint = reinterpret_cast<Print_t>(stub);
+				(void)t.write_jmp<5>(print, &PrintThunk);
+				REX::INFO("console capture: Print detoured (stub {:X})", reinterpret_cast<std::uintptr_t>(stub));
+			} else REX::WARN("console capture: Print starts differently, not detoured");
+		}
 		// 0.1.2 found no call in Print. AddString starts with "test rdx, rdx; jz rel32" (48 85 D2 0F 84 ..): those
 		// 9 bytes move into a stub that then goes on at AddString + 9, and AddString jumps to the thunk
 		{
@@ -587,9 +649,13 @@ namespace
 	const std::string& SqvOf(const Quest& q)
 	{
 		static const std::string kNone;
-		if (!g_origAddString) return kNone;
+		if (!g_origAddString && !g_origPrint) return kNone;
 		if (auto it = g_sqv.find(q.id); it != g_sqv.end()) return it->second;
 		g_captured.clear();
+		if (g_lateUntil.load() < NowMs()) {
+			g_lateUntil = NowMs() + 3000;
+			if (HAS(SetTimer)) g_api->SetTimer(g_app, "late-sqv", 3500, 0);
+		}
 		t_capture = true;
 		RunConsole(std::format("sqv {:08X}", q.id));
 		t_capture = false;
@@ -900,6 +966,11 @@ namespace
 			}
 			break;
 		case STARPHONE_EVENT_TIMER:
+			if (target == "late-sqv") {
+				std::lock_guard lk2(g_lateLock);
+				REX::INFO("console text after sqv ({} chars):\n{}", g_late.size(), g_late.substr(0, 6000));
+				g_late.clear();
+			}
 			if (target == "after-accept") {
 				Refresh();
 				LogAfterAccept();
