@@ -1,4 +1,4 @@
-// StarPhone Mission Board 0.1.4 (prototype): finds the mission board quests of the game and shows them on the
+// StarPhone Mission Board 0.1.5 (prototype): finds the mission board quests of the game and shows them on the
 // StarPhone Pro Max as a plain list page, so they can be compared in the game with the real mission board.
 //
 // What it reads (to be checked in the game; the log says what was found):
@@ -51,7 +51,7 @@
 
 namespace
 {
-	constexpr const char* kVersion = "0.1.4";
+	constexpr const char* kVersion = "0.1.5";
 	constexpr const char* kAppId = "missionboard";
 	constexpr const char* kIniPath = "Data\\SFSE\\Plugins\\StarPhoneMissionBoard.ini";
 	constexpr const char* kPhoneIni = "Data\\SFSE\\Plugins\\PhoneTest.ini";
@@ -209,7 +209,7 @@ namespace
 	{
 		if (NowMs() > g_lateUntil.load()) return;
 		std::lock_guard lk(g_lateLock);
-		if (g_late.size() < 16 * 1024) g_late += a_text, g_late += '\n';
+		if (g_late.size() < 1024 * 1024) g_late += a_text, g_late += '\n';
 	}
 
 	// copies a C string that may be bad memory; false on a fault
@@ -642,57 +642,117 @@ namespace
 	}
 
 	// ---- names: what the game filled into <Alias=...> of a mission, read from "sqv <quest>" ----
+	//
+	// 0.1.4: sqv prints a moment after the command (not while it runs), through ConsoleLog::Print, e.g.
+	//   - 8 Aliases for quest 'MB_Bounty01Far' (00002C1C)-
+	//   LOC 'TargetPlanetLocation'-> 'SAlphaTirna_PTirnaVIII_MTirnaVIII-c' (0001A733)
+	//   REF 'PrimaryRef'-> '' (FF0BC40E)
+	//   RewardAmountGlobalActual const = MissionBoardBounty01RewardActual (0006BAD6)
+	// so the app asks for every mission, reads what came in a little later, and looks up the form IDs for names.
 
-	std::map<std::uint32_t, std::string> g_sqv;  // console text of sqv per quest (cleared when the app opens)
-	int                                  g_sqvLogged = 0;
-
-	const std::string& SqvOf(const Quest& q)
+	struct Filled
 	{
-		static const std::string kNone;
-		if (!g_origAddString && !g_origPrint) return kNone;
-		if (auto it = g_sqv.find(q.id); it != g_sqv.end()) return it->second;
-		g_captured.clear();
-		if (g_lateUntil.load() < NowMs()) {
-			g_lateUntil = NowMs() + 3000;
-			if (HAS(SetTimer)) g_api->SetTimer(g_app, "late-sqv", 3500, 0);
+		std::map<std::string, std::uint32_t> aliases;  // alias name -> form ID of what fills it
+		std::uint32_t                        reward = 0;  // the global with the reward
+	};
+	std::map<std::uint32_t, Filled> g_filled;  // per quest
+	std::set<std::uint32_t>         g_sqvAsked;  // asked since the app opened
+
+	// the hex number in the last "( ... )" of a line
+	bool LastParenHex(const std::string& a_line, std::uint32_t& a_out)
+	{
+		const auto close = a_line.rfind(')');
+		const auto open = close == std::string::npos ? close : a_line.rfind('(', close);
+		if (open == std::string::npos || close - open != 9) return false;
+		char* end = nullptr;
+		a_out = std::uint32_t(std::strtoul(a_line.substr(open + 1, 8).c_str(), &end, 16));
+		return end && *end == 0;
+	}
+
+	void ParseLate()
+	{
+		std::string text;
+		{
+			std::lock_guard lk(g_lateLock);
+			text.swap(g_late);
 		}
-		t_capture = true;
-		RunConsole(std::format("sqv {:08X}", q.id));
-		t_capture = false;
-		auto& out = g_sqv[q.id] = g_captured;
-		if (g_sqvLogged < 3 || out.empty()) {
-			if (g_sqvLogged < 40) REX::INFO("sqv {:08X} {} ({} chars):\n{}", q.id, q.edid, out.size(), out.substr(0, g_sqvLogged < 3 ? 6000 : 300));
-			++g_sqvLogged;
+		if (text.empty()) return;
+		std::uint32_t      cur = 0;
+		int                n = 0;
+		std::stringstream  ss(text);
+		for (std::string line; std::getline(ss, line);) {
+			line = Trim(line);
+			std::uint32_t id = 0;
+			if (line.find("Aliases for quest") != std::string::npos || line.find(" on quest ") != std::string::npos) {
+				if (LastParenHex(line, id)) cur = id;
+				continue;
+			}
+			if (!cur) continue;
+			if (line.rfind("RewardAmountGlobalActual", 0) == 0) {
+				if (LastParenHex(line, id)) g_filled[cur].reward = id;
+				continue;
+			}
+			if ((line.rfind("LOC '", 0) == 0 || line.rfind("REF '", 0) == 0) && LastParenHex(line, id)) {
+				const auto e = line.find('\'', 5);
+				if (e == std::string::npos) continue;
+				g_filled[cur].aliases[line.substr(5, e - 5)] = id;
+				++n;
+			}
 		}
+		REX::INFO("names: {} alias fills read from {} chars of console text ({} quests known)", n, text.size(), g_filled.size());
+	}
+
+	// asks the game for the fills of every mission not asked yet since the app opened
+	void RequestNames()
+	{
+		if (!g_origPrint && !g_origAddString) return;
+		int asked = 0;
+		for (const auto& q : g_candidates) {
+			if (q.name.find("<Alias=") == std::string::npos || g_sqvAsked.count(q.id)) continue;
+			const int st = State(q);
+			if (st == 2) continue;
+			if (!asked++) {
+				g_lateUntil = NowMs() + 4000;
+				std::lock_guard lk(g_lateLock);
+				g_late.clear();
+			}
+			g_sqvAsked.insert(q.id);
+			RunConsole(std::format("sqv {:08X}", q.id));
+		}
+		if (asked && HAS(SetTimer)) {
+			g_api->SetTimer(g_app, "names1", 700, 0);
+			g_api->SetTimer(g_app, "names2", 2500, 0);
+		}
+	}
+
+	std::string FormName(std::uint32_t a_id)
+	{
+		std::string out;
+		auto        get = [&]() {
+            auto* form = RE::TESForm::LookupByID(a_id);
+            if (!form) return;
+            if (auto* ref = form->AsReference()) {
+                const char* n = ref->GetDisplayFullName();
+                if ((!n || !*n) && ref->GetBaseObject()) {
+                    auto* full = starfield_cast<RE::TESFullName*>(ref->GetBaseObject().get());
+                    n = full ? full->GetFullName() : nullptr;
+                }
+                out = n ? n : "";
+                return;
+            }
+            auto*       full = starfield_cast<RE::TESFullName*>(form);
+            const char* n = full ? full->GetFullName() : nullptr;
+            out = n ? n : "";
+		};
+		Guard("name", get);
 		return out;
 	}
 
-	// the value of one alias in the sqv text: on the line that names the alias, the text in quotes, else what follows
-	// "->" or ":"; empty if not found
-	std::string AliasValue(const std::string& a_sqv, const std::string& a_alias)
+	std::string Credits(float a_v)
 	{
-		std::stringstream ss(a_sqv);
-		for (std::string line; std::getline(ss, line);) {
-			const auto at = line.find(a_alias);
-			if (at == std::string::npos) continue;
-			// the alias name must stand alone (PrimaryRef, not PrimaryRefCollection)
-			const auto after = at + a_alias.size();
-			if (after < line.size() && (std::isalnum(static_cast<unsigned char>(line[after])) || line[after] == '_')) continue;
-			std::string rest = line.substr(after);
-			for (char quote : { '\'', '"' }) {
-				const auto b = rest.find(quote);
-				const auto e = b == std::string::npos ? b : rest.find(quote, b + 1);
-				if (e != std::string::npos && e > b + 1) return Trim(rest.substr(b + 1, e - b - 1));
-			}
-			for (const char* sep : { "->", ":", "=" }) {
-				const auto p = rest.find(sep);
-				if (p == std::string::npos) continue;
-				std::string v = Trim(rest.substr(p + std::strlen(sep)));
-				if (const auto paren = v.find(" ("); paren != std::string::npos) v = Trim(v.substr(0, paren));
-				if (!v.empty() && v != "NONE" && v != "None" && v.find("0x") != 0) return v;
-			}
-		}
-		return {};
+		std::string d = std::to_string(std::max(0, int(std::lround(a_v))));
+		for (int i = int(d.size()) - 3; i > 0; i -= 3) d.insert(std::size_t(i), ".");
+		return d + " cr";
 	}
 
 	const char* AliasLabel(const std::string& a_alias)
@@ -704,22 +764,31 @@ namespace
 		return nullptr;
 	}
 
-	// the name with every <Alias=X> filled in (or [X] when unknown); a_details gets label / value per alias
+	// the name with every <Alias=X> filled in (or [X] when unknown); a_details gets label / value per alias and the reward
 	std::string FilledTitle(const Quest& q, std::vector<std::pair<std::string, std::string>>* a_details)
 	{
 		std::string s = q.name.empty() ? q.edid : q.name;
-		if (s.find("<Alias=") == std::string::npos) return s;
-		const std::string& sqv = SqvOf(q);
+		const auto  it = g_filled.find(q.id);
 		for (std::size_t p; (p = s.find("<Alias=")) != std::string::npos;) {
 			const auto end = s.find('>', p);
 			if (end == std::string::npos) break;
 			const std::string alias = s.substr(p + 7, end - p - 7);
-			std::string       value = sqv.empty() ? "" : AliasValue(sqv, alias);
+			std::string       value;
+			if (it != g_filled.end())
+				if (auto a = it->second.aliases.find(alias); a != it->second.aliases.end()) value = FormName(a->second);
 			if (a_details && !value.empty()) {
 				const char* label = AliasLabel(alias);
 				a_details->emplace_back(label ? label : alias, value);
 			}
 			s.replace(p, end - p + 1, value.empty() ? "[" + alias + "]" : value);
+		}
+		if (a_details && it != g_filled.end() && it->second.reward) {
+			float v = -1;
+			auto  get = [&]() {
+                if (auto* g = RE::TESForm::LookupByID<RE::TESGlobal>(it->second.reward)) v = g->GetValue();
+			};
+			Guard("reward", get);
+			if (v >= 0) a_details->emplace_back("Belohnung", Credits(v));
 		}
 		return s;
 	}
@@ -889,6 +958,7 @@ namespace
 			Guard("Fetch quests", ask);
 		}
 		LogCandidates();
+		RequestNames();
 		Redraw();
 		REX::INFO("refresh done");
 	}
@@ -936,7 +1006,7 @@ namespace
 		switch (a_ev->type) {
 		case STARPHONE_EVENT_OPEN:
 			g_pageShown = false;
-			g_sqv.clear();
+			g_sqvAsked.clear();
 			Refresh();
 			break;
 		case STARPHONE_EVENT_CLOSE:
@@ -966,10 +1036,9 @@ namespace
 			}
 			break;
 		case STARPHONE_EVENT_TIMER:
-			if (target == "late-sqv") {
-				std::lock_guard lk2(g_lateLock);
-				REX::INFO("console text after sqv ({} chars):\n{}", g_late.size(), g_late.substr(0, 6000));
-				g_late.clear();
+			if (target == "names1" || target == "names2") {
+				ParseLate();
+				Redraw();
 			}
 			if (target == "after-accept") {
 				Refresh();
