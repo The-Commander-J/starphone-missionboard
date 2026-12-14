@@ -462,6 +462,13 @@ namespace MB
 				c.Text(ix + int(78 * s), y, c.Fit(a_v, 12 * s, iw - int(78 * s)), 12 * s, a_c);
 				y += int(20 * s);
 			};
+			if (!m.description.empty()) {
+				for (const auto& line : c.Wrap(m.description, 12 * s, iw, 4)) {
+					c.Text(ix, y, line, 12 * s, { 181, 188, 198 });
+					y += int(17 * s);
+				}
+				y += int(8 * s);
+			}
 			for (const auto& [k, v] : m.details) kv(k.c_str(), v, kText);
 			kv("Status", StateText(m), m.state == 1 ? kGreen : m.state == 3 ? kFaint : kSoft);
 			kv("Form-ID", std::format("{:08X}", m.id), kSoft);

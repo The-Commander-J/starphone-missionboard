@@ -44,6 +44,7 @@ int main(int argc, char** argv)
 	add(0x0012340A, "Schmuggelware nach Neon", "Schmuggel", 3, 3, "MB_Smuggle01");
 	add(0x0012340B, "Kopfgeld: Crimson-Fregatte", "Kopfgeld", 0, 1, "DLC_MB_BountyElite01");
 	d.missions[0].details = { { "Ziel", "Ecliptic-Anführer" }, { "Ort", "Akila" } };
+	d.missions[0].description = "Auf den Anführer der Ecliptic ist ein Kopfgeld ausgesetzt. Finde ihn auf Akila und schalte ihn aus.";
 	Board b;
 	Action a;
 	Save(b.Draw(d, 636, 566), dir + "/1-start.png");

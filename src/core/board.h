@@ -19,6 +19,7 @@ namespace MB
 		int         category = 4;       // 0 Kampf, 1 Transport, 2 Erkundung, 3 Verdeckt, 4 Sonstige
 		int         state = 0;          // 0 on the board, 1 accepted, 3 only at a pickup place
 		int         stage = 0;
+		std::string description;  // a short text under the title
 		std::vector<std::pair<std::string, std::string>> details;  // label, value: shown first in the panel
 	};
 

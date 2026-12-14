@@ -1,4 +1,4 @@
-// StarPhone Mission Board 0.1.5 (prototype): finds the mission board quests of the game and shows them on the
+// StarPhone Mission Board 0.1.6 (prototype): finds the mission board quests of the game and shows them on the
 // StarPhone Pro Max as a plain list page, so they can be compared in the game with the real mission board.
 //
 // What it reads (to be checked in the game; the log says what was found):
@@ -51,7 +51,7 @@
 
 namespace
 {
-	constexpr const char* kVersion = "0.1.5";
+	constexpr const char* kVersion = "0.1.6";
 	constexpr const char* kAppId = "missionboard";
 	constexpr const char* kIniPath = "Data\\SFSE\\Plugins\\StarPhoneMissionBoard.ini";
 	constexpr const char* kPhoneIni = "Data\\SFSE\\Plugins\\PhoneTest.ini";
@@ -862,6 +862,35 @@ namespace
 	MB::Board g_board;
 	bool      g_pageShown = false;  // the canvas page was sent since the app opened
 
+	// a short text from the kind of mission and what the game filled in (until the game's own text can be read)
+	std::string ShortText(const Quest& q, const std::string& a_kind, const std::vector<std::pair<std::string, std::string>>& a_details)
+	{
+		std::map<std::string, std::string> v;
+		for (const auto& [k, val] : a_details) v[k] = val;
+		const std::string target = v.count("Ziel") ? v["Ziel"] : "", planet = v.count("Planet") ? v["Planet"] : v.count("Ort") ? v["Ort"] : "",
+						  system = v.count("System") ? v["System"] : "";
+		const std::string where = !planet.empty() ? planet : system;
+		const std::string l = Lower(q.edid);
+		if (a_kind == "Kopfgeld")
+			return target.empty() ? "" : std::format("Auf {} ist ein Kopfgeld ausgesetzt. Finde das Ziel{} und schalte es aus.", target, where.empty() ? "" : " auf " + where);
+		if (a_kind == "Schiffsjagd" || a_kind == "Piraterie")
+			return target.empty() ? "" : std::format("Spür das Schiff {}{} auf und zerstör es.", target, system.empty() ? "" : " im System " + system);
+		if (a_kind == "Passagiere")
+			return std::format("Bring {} sicher{}. Die Passagiere kommen beim Annehmen an Bord.", target.empty() ? "die Passagiere" : target, where.empty() ? " ans Ziel" : " nach " + where);
+		if (a_kind == "Fracht")
+			return std::format("Liefere {}{}. Die Ladung kommt beim Annehmen ins Frachtmodul deines Schiffs.", target.empty() ? "die Fracht" : target, where.empty() ? "" : " nach " + where);
+		if (a_kind == "Versorgung")
+			return std::format("Beschaffe {} und liefere es ab.", target.empty() ? "die verlangten Rohstoffe" : target);
+		if (a_kind == "Vermessung")
+			return std::format("Scanne {} vollständig.", where.empty() ? "den Planeten" : where);
+		if (a_kind == "Säubern")
+			return std::format("Säubere {} von Feinden.", where.empty() ? "den Ort" : where);
+		if (a_kind == "Rettung")
+			return std::format("Rette {}{}.", target.empty() ? "die Geiseln" : target, where.empty() ? "" : " auf " + where);
+		(void)l;
+		return "";
+	}
+
 	MB::BoardData BuildData()
 	{
 		MB::BoardData d;
@@ -894,6 +923,7 @@ namespace
 			m.category = Category(q);
 			m.state = st;
 			m.stage = q.stage;
+			m.description = ShortText(q, m.kind, m.details);
 			d.missions.push_back(std::move(m));
 		}
 		return d;
