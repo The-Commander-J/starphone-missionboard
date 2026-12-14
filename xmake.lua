@@ -2,7 +2,7 @@
 includes("lib/commonlibsf")
 
 set_project("StarPhoneMissionBoard")
-set_version("0.1.6")
+set_version("0.2.0")
 set_languages("c++23")
 set_warnings("allextra")
 

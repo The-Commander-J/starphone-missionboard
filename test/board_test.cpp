@@ -32,17 +32,17 @@ int main(int argc, char** argv)
 	d.pickupNote = "Abholort für: Fracht, Passagiere";
 	d.atPickup = true;
 	auto add = [&](uint32_t id, const char* t, const char* k, int cat, int st, const char* e) { d.missions.push_back({ id, t, k, e, cat, st, st == 1 ? 10 : 5 }); };
-	add(0x00123401, "Kopfgeld: Ecliptic-Anführer auf Akila", "Kopfgeld", 0, 0, "MB_Bounty01");
-	add(0x00123402, "Spacer-Kapitän ausschalten", "Kopfgeld", 0, 0, "MB_Bounty02");
-	add(0x00123403, "Piratenschiff „Viper“ zerstören", "Schiffsjagd", 0, 0, "MB_BountySpace01");
-	add(0x00123404, "Außenposten säubern", "Säubern", 0, 0, "MB_Hunt01");
-	add(0x00123405, "Medizin nach Cydonia", "Fracht", 1, 0, "MB_Cargo01Far");
-	add(0x00123406, "3 Siedler nach Gagarin", "Passagiere", 1, 0, "MB_Passenger01");
-	add(0x00123407, "Versorgung: Aluminium", "Versorgung", 1, 0, "MB_Supply01");
-	add(0x00123408, "Vermessung von Jemison", "Vermessung", 2, 0, "MB_Survey01");
-	add(0x00123409, "Daten von einer Station hacken", "Hacken", 3, 0, "MB_Hack01");
-	add(0x0012340A, "Schmuggelware nach Neon", "Schmuggel", 3, 3, "MB_Smuggle01");
-	add(0x0012340B, "Kopfgeld: Crimson-Fregatte", "Kopfgeld", 0, 1, "DLC_MB_BountyElite01");
+	add(0x00123401, "Kopfgeld: Ecliptic-Anführer auf Akila", "bounty", 0, 0, "MB_Bounty01");
+	add(0x00123402, "Spacer-Kapitän ausschalten", "bounty", 0, 0, "MB_Bounty02");
+	add(0x00123403, "Piratenschiff „Viper“ zerstören", "shipbounty", 0, 0, "MB_BountySpace01");
+	add(0x00123404, "Außenposten säubern", "clear", 0, 0, "MB_Hunt01");
+	add(0x00123405, "Medizin nach Cydonia", "cargo", 1, 0, "MB_Cargo01Far");
+	add(0x00123406, "3 Siedler nach Gagarin", "passenger", 1, 0, "MB_Passenger01");
+	add(0x00123407, "Versorgung: Aluminium", "supply", 1, 0, "MB_Supply01");
+	add(0x00123408, "Vermessung von Jemison", "survey", 2, 0, "MB_Survey01");
+	add(0x00123409, "Daten von einer Station hacken", "hack", 3, 0, "MB_Hack01");
+	add(0x0012340A, "Schmuggelware nach Neon", "smuggle", 3, 3, "MB_Smuggle01");
+	add(0x0012340B, "Kopfgeld: Crimson-Fregatte", "bounty", 0, 1, "DLC_MB_BountyElite01");
 	d.missions[0].details = { { "Ziel", "Ecliptic-Anführer" }, { "Ort", "Akila" } };
 	d.missions[0].description = "Auf den Anführer der Ecliptic ist ein Kopfgeld ausgesetzt. Finde ihn auf Akila und schalte ihn aus.";
 	Board b;
@@ -59,7 +59,7 @@ int main(int argc, char** argv)
 	sp.place = "Jemison";
 	sp.pickupNote = "Kein Abholort: Fracht und Passagiere gibt es nur dort, wo das Spiel sie verlädt (z. B. New Atlantis).";
 	for (auto& m : sp.missions)
-		if (m.kind == "Fracht" || m.kind == "Passagiere") m.state = 3;
+		if (m.kind == "cargo" || m.kind == "passenger") m.state = 3;
 	Board h;
 	h.Key(4, a), h.Key(4, a);
 	Save(h.Draw(sp, 636, 566), sp.place == "" ? "" : dir + "/5-start-all.png");
@@ -69,5 +69,10 @@ int main(int argc, char** argv)
 	acc.Key(2, a), acc.Key(4, a), acc.Key(4, a), acc.Key(5, a);
 	Save(acc.Draw(d, 636, 566), dir + "/7-angenommen.png");
 	Save(Board().Draw(d, 1332, 620), dir + "/8-quer.png");
+	Board o;
+	o.Options();
+	Save(o.Draw(d, 636, 566), dir + "/9-options.png");
+	SetGerman(true);
+	Save(Board().Draw(d, 636, 566), dir + "/10-start-de.png");
 	return 0;
 }

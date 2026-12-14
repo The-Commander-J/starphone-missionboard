@@ -1,4 +1,4 @@
-// StarPhone Mission Board 0.1.6 (prototype): finds the mission board quests of the game and shows them on the
+// StarPhone Mission Board 0.2.0 (prototype): finds the mission board quests of the game and shows them on the
 // StarPhone Pro Max as a plain list page, so they can be compared in the game with the real mission board.
 //
 // What it reads (to be checked in the game; the log says what was found):
@@ -51,7 +51,7 @@
 
 namespace
 {
-	constexpr const char* kVersion = "0.1.6";
+	constexpr const char* kVersion = "0.2.0";
 	constexpr const char* kAppId = "missionboard";
 	constexpr const char* kIniPath = "Data\\SFSE\\Plugins\\StarPhoneMissionBoard.ini";
 	constexpr const char* kPhoneIni = "Data\\SFSE\\Plugins\\PhoneTest.ini";
@@ -374,6 +374,7 @@ namespace
 		std::uint8_t  runByte = 0;
 		bool          filled = false;  // pointer at dataOffset set
 		bool          byName = false;  // editor ID names a mission
+		const void*   ptr = nullptr;   // the TESQuest (for the string hunt)
 		bool          running() const { return (runByte & 1) != 0; }
 	};
 
@@ -423,16 +424,17 @@ namespace
 	{
 		const auto l = Lower(a_edid);
 		static const std::pair<const char*, const char*> kinds[] = {
-			{ "passenger", "Passagiere" }, { "cargo", "Fracht" }, { "supply", "Versorgung" }, { "survey", "Vermessung" },
-			{ "bountyspace", "Schiffsjagd" }, { "piracy", "Piraterie" }, { "bounty", "Kopfgeld" }, { "hunt", "Säubern" },
-			{ "rescue", "Rettung" }, { "hack", "Hacken" }, { "sabotage", "Sabotage" }, { "plantevidence", "Beweise" },
-			{ "smuggle", "Schmuggel" }, { "steal", "Diebstahl" },
+			{ "passenger", "passenger" }, { "cargo", "cargo" }, { "supply", "supply" }, { "survey", "survey" },
+			{ "bountyspace", "shipbounty" }, { "piracy", "piracy" }, { "bounty", "bounty" }, { "hunt", "clear" },
+			{ "rescue", "rescue" }, { "hack", "hack" }, { "sabotage", "sabotage" }, { "plantevidence", "evidence" },
+			{ "smuggle", "smuggle" }, { "steal", "steal" },
 		};
 		for (const auto& [w, k] : kinds)
 			if (l.find(w) != std::string::npos) return k;
-		return "?";
+		return "other";
 	}
 
+	bool g_huntNext = false;  // string hunt on two board missions after the next scan
 	bool g_dumpNext = true;  // raw bytes of the mission quests into the log at the next scan (once per game start, or asked)
 
 	constexpr std::size_t kRawStart = 0x38, kRawEnd = 0x340;  // TESQuest after the form header, up to startEventData
@@ -460,6 +462,63 @@ namespace
 				REX::INFO("  {:03X} {}", kRawStart + row, line);
 			}
 		}
+	}
+
+	// ---- the hunt for the board text: readable strings reachable from a mission quest, with the path to them ----
+	// (the text of the board is the log entry of the ready stage; where the game keeps it is not known yet)
+
+	// a printable text at a_addr (at least 12 characters), or empty
+	std::string ReadableAt(std::uintptr_t a_addr)
+	{
+		char buf[200];
+		if (!ReadCode(a_addr, reinterpret_cast<std::uint8_t*>(buf), sizeof(buf) - 1)) return {};
+		buf[sizeof(buf) - 1] = 0;
+		std::size_t n = 0;
+		for (; n < sizeof(buf) - 1 && buf[n]; ++n) {
+			const unsigned char ch = static_cast<unsigned char>(buf[n]);
+			if (ch < 0x20 && ch != '\n' && ch != '\t') return {};
+		}
+		if (n < 12) return {};
+		std::string out(buf, n);
+		for (auto& ch : out)
+			if (ch == '\n' || ch == '\t') ch = ' ';
+		return out;
+	}
+
+	void StringHunt(const Quest& q)
+	{
+		struct Node
+		{
+			std::uintptr_t addr;
+			std::size_t    size;
+			std::string    path;
+			int            depth;
+		};
+		std::vector<Node>        queue{ { reinterpret_cast<std::uintptr_t>(q.ptr), 0x340, "q", 0 } };
+		std::set<std::uintptr_t> seen{ reinterpret_cast<std::uintptr_t>(q.ptr) };
+		const std::uintptr_t     base = REX::FModule::GetExecutingModule().GetBaseAddress();
+		int                      lines = 0, nodes = 0;
+		REX::INFO("string hunt {:08X} {} (stage {}):", q.id, q.edid, q.stage);
+		for (std::size_t i = 0; i < queue.size() && nodes < 3000 && lines < 400; ++i) {
+			const Node n = queue[i];
+			std::vector<std::uint8_t> bytes(n.size);
+			if (!ReadCode(n.addr, bytes.data(), bytes.size())) continue;
+			++nodes;
+			for (std::size_t off = 0; off + 8 <= n.size; off += 8) {
+				std::uint64_t v;
+				std::memcpy(&v, &bytes[off], 8);
+				if (v < 0x10000 || v > 0x7FFFFFFFFFFFull) continue;
+				if (v >= base && v < base + 0x10000000) continue;  // the game's code and tables (vtables)
+				const std::string path = std::format("{}+{:X}", n.path, off);
+				if (auto text = ReadableAt(v); !text.empty()) {
+					REX::INFO("  {} -> \"{}\"", path, text);
+					++lines;
+					continue;
+				}
+				if (n.depth < 3 && seen.insert(v).second) queue.push_back({ v, n.depth == 0 ? 0x100 : 0x80, path, n.depth + 1 });
+			}
+		}
+		REX::INFO("string hunt: {} blocks read, {} texts", nodes, lines);
 	}
 
 	void ScanQuests()
@@ -495,6 +554,7 @@ namespace
 		for (auto* q : found) {
 			Quest out;
 			auto  read = [&]() {
+                out.ptr = q;
                 out.id = q->GetFormID();
                 const char* e = q->GetFormEditorID();
                 out.edid = e ? e : "";
@@ -519,6 +579,7 @@ namespace
 		if (dump && !raw.empty()) {
 			g_dumpNext = false;
 			LogRaw(raw);
+			g_huntNext = true;
 		}
 
 		g_candidates.clear();
@@ -755,20 +816,33 @@ namespace
 		return d + " cr";
 	}
 
-	const char* AliasLabel(const std::string& a_alias)
+	// the role of an alias in the texts: target, planet, system, place
+	const char* AliasRole(const std::string& a_alias)
 	{
-		if (a_alias == "PrimaryRef") return "Ziel";
-		if (a_alias == "TargetPlanetLocation") return "Planet";
-		if (a_alias == "TargetSystemLocation" || a_alias == "PlayerStarSystemLocation") return "System";
-		if (a_alias == "TargetLocation") return "Ort";
+		if (a_alias == "PrimaryRef") return "target";
+		if (a_alias == "TargetPlanetLocation") return "planet";
+		if (a_alias == "TargetSystemLocation" || a_alias == "PlayerStarSystemLocation") return "system";
+		if (a_alias == "TargetLocation") return "place";
 		return nullptr;
 	}
+
+	const char* RoleLabel(const std::string& a_role)
+	{
+		if (a_role == "target") return MB::Tr("Target", "Ziel");
+		if (a_role == "planet") return MB::Tr("Planet", "Planet");
+		if (a_role == "system") return MB::Tr("System", "System");
+		if (a_role == "place") return MB::Tr("Location", "Ort");
+		return nullptr;
+	}
+
+	std::map<std::string, std::string> g_roles;  // of the quest FilledTitle filled last (for ShortText)
 
 	// the name with every <Alias=X> filled in (or [X] when unknown); a_details gets label / value per alias and the reward
 	std::string FilledTitle(const Quest& q, std::vector<std::pair<std::string, std::string>>* a_details)
 	{
 		std::string s = q.name.empty() ? q.edid : q.name;
 		const auto  it = g_filled.find(q.id);
+		if (a_details) g_roles.clear();
 		for (std::size_t p; (p = s.find("<Alias=")) != std::string::npos;) {
 			const auto end = s.find('>', p);
 			if (end == std::string::npos) break;
@@ -777,8 +851,9 @@ namespace
 			if (it != g_filled.end())
 				if (auto a = it->second.aliases.find(alias); a != it->second.aliases.end()) value = FormName(a->second);
 			if (a_details && !value.empty()) {
-				const char* label = AliasLabel(alias);
-				a_details->emplace_back(label ? label : alias, value);
+				const char* role = AliasRole(alias);
+				if (role) g_roles[role] = value;
+				a_details->emplace_back(role ? RoleLabel(role) : alias.c_str(), value);
 			}
 			s.replace(p, end - p + 1, value.empty() ? "[" + alias + "]" : value);
 		}
@@ -788,7 +863,7 @@ namespace
                 if (auto* g = RE::TESForm::LookupByID<RE::TESGlobal>(it->second.reward)) v = g->GetValue();
 			};
 			Guard("reward", get);
-			if (v >= 0) a_details->emplace_back("Belohnung", Credits(v));
+			if (v >= 0) a_details->emplace_back(MB::Tr("Reward", "Belohnung"), Credits(v));
 		}
 		return s;
 	}
@@ -863,31 +938,38 @@ namespace
 	bool      g_pageShown = false;  // the canvas page was sent since the app opened
 
 	// a short text from the kind of mission and what the game filled in (until the game's own text can be read)
-	std::string ShortText(const Quest& q, const std::string& a_kind, const std::vector<std::pair<std::string, std::string>>& a_details)
+	std::string ShortText(const std::string& a_kind)
 	{
-		std::map<std::string, std::string> v;
-		for (const auto& [k, val] : a_details) v[k] = val;
-		const std::string target = v.count("Ziel") ? v["Ziel"] : "", planet = v.count("Planet") ? v["Planet"] : v.count("Ort") ? v["Ort"] : "",
-						  system = v.count("System") ? v["System"] : "";
+		auto get = [](const char* k) { auto it = g_roles.find(k); return it == g_roles.end() ? std::string() : it->second; };
+		const std::string target = get("target"), planet = !get("planet").empty() ? get("planet") : get("place"), system = get("system");
 		const std::string where = !planet.empty() ? planet : system;
-		const std::string l = Lower(q.edid);
-		if (a_kind == "Kopfgeld")
-			return target.empty() ? "" : std::format("Auf {} ist ein Kopfgeld ausgesetzt. Finde das Ziel{} und schalte es aus.", target, where.empty() ? "" : " auf " + where);
-		if (a_kind == "Schiffsjagd" || a_kind == "Piraterie")
-			return target.empty() ? "" : std::format("Spür das Schiff {}{} auf und zerstör es.", target, system.empty() ? "" : " im System " + system);
-		if (a_kind == "Passagiere")
-			return std::format("Bring {} sicher{}. Die Passagiere kommen beim Annehmen an Bord.", target.empty() ? "die Passagiere" : target, where.empty() ? " ans Ziel" : " nach " + where);
-		if (a_kind == "Fracht")
-			return std::format("Liefere {}{}. Die Ladung kommt beim Annehmen ins Frachtmodul deines Schiffs.", target.empty() ? "die Fracht" : target, where.empty() ? "" : " nach " + where);
-		if (a_kind == "Versorgung")
-			return std::format("Beschaffe {} und liefere es ab.", target.empty() ? "die verlangten Rohstoffe" : target);
-		if (a_kind == "Vermessung")
-			return std::format("Scanne {} vollständig.", where.empty() ? "den Planeten" : where);
-		if (a_kind == "Säubern")
-			return std::format("Säubere {} von Feinden.", where.empty() ? "den Ort" : where);
-		if (a_kind == "Rettung")
-			return std::format("Rette {}{}.", target.empty() ? "die Geiseln" : target, where.empty() ? "" : " auf " + where);
-		(void)l;
+		const bool        de = MB::German();
+		if (a_kind == "bounty") {
+			if (target.empty()) return "";
+			return de ? std::format("Auf {} ist ein Kopfgeld ausgesetzt. Finde das Ziel{} und schalte es aus.", target, where.empty() ? "" : " auf " + where)
+			          : std::format("There is a bounty on {}. Track the target down{} and take it out.", target, where.empty() ? "" : " on " + where);
+		}
+		if (a_kind == "shipbounty" || a_kind == "piracy") {
+			if (target.empty()) return "";
+			return de ? std::format("Spür das Schiff {}{} auf und zerstör es.", target, system.empty() ? "" : " im System " + system)
+			          : std::format("Hunt down the ship {}{} and destroy it.", target, system.empty() ? "" : " in the " + system + " system");
+		}
+		if (a_kind == "passenger")
+			return de ? std::format("Bring {} sicher{}. Die Passagiere kommen beim Annehmen an Bord.", target.empty() ? "die Passagiere" : target, where.empty() ? " ans Ziel" : " nach " + where)
+			          : std::format("Take {} safely{}. The passengers come aboard when you accept.", target.empty() ? "the passengers" : target, where.empty() ? " to their destination" : " to " + where);
+		if (a_kind == "cargo")
+			return de ? std::format("Liefere {}{}. Die Ladung kommt beim Annehmen ins Frachtmodul deines Schiffs.", target.empty() ? "die Fracht" : target, where.empty() ? "" : " nach " + where)
+			          : std::format("Deliver {}{}. The cargo goes into your ship's hold when you accept.", target.empty() ? "the cargo" : target, where.empty() ? "" : " to " + where);
+		if (a_kind == "supply")
+			return de ? std::format("Beschaffe {} und liefere es ab.", target.empty() ? "die verlangten Rohstoffe" : target)
+			          : std::format("Get {} and deliver it.", target.empty() ? "the requested resources" : target);
+		if (a_kind == "survey")
+			return de ? std::format("Scanne {} vollständig.", where.empty() ? "den Planeten" : where) : std::format("Fully survey {}.", where.empty() ? "the planet" : where);
+		if (a_kind == "clear")
+			return de ? std::format("Säubere {} von Feinden.", where.empty() ? "den Ort" : where) : std::format("Clear {} of enemies.", where.empty() ? "the location" : where);
+		if (a_kind == "rescue")
+			return de ? std::format("Rette {}{}.", target.empty() ? "die Geiseln" : target, where.empty() ? "" : " auf " + where)
+			          : std::format("Rescue {}{}.", target.empty() ? "the hostages" : target, where.empty() ? "" : " on " + where);
 		return "";
 	}
 
@@ -908,9 +990,10 @@ namespace
 		d.bottomMargin = g_config.bottomMargin;
 		std::string here;
 		for (const auto& [w, kw] : g_config.pickup)
-			if (g_placeKeywords.count(kw)) here += std::string(here.empty() ? "" : ", ") + (w == "cargo" ? "Fracht" : w == "passenger" ? "Passagiere" : w == "smuggle" ? "Schmuggelware" : w);
+			if (g_placeKeywords.count(kw)) here += std::string(here.empty() ? "" : ", ") + (w == "cargo" ? MB::Tr("cargo", "Fracht") : w == "passenger" ? MB::Tr("passengers", "Passagiere") : w == "smuggle" ? MB::Tr("contraband", "Schmuggelware") : w.c_str());
 		d.atPickup = !here.empty();
-		d.pickupNote = here.empty() ? "Kein Abholort: Fracht und Passagiere nur dort, wo das Spiel sie verlädt (z. B. New Atlantis)" : "Abholort für: " + here;
+		d.pickupNote = here.empty() ? MB::Tr("No pickup place: cargo and passengers only where the game loads them (e.g. New Atlantis)", "Kein Abholort: Fracht und Passagiere nur dort, wo das Spiel sie verlädt (z. B. New Atlantis)")
+		                             : MB::Tr("Pickup place for: ", "Abholort für: ") + here;
 		for (const auto& q : g_candidates) {
 			const int st = State(q);
 			if (st == 2) continue;
@@ -918,12 +1001,11 @@ namespace
 			m.id = q.id;
 			m.title = FilledTitle(q, &m.details);
 			m.kind = Kind(q.edid);
-			if (m.kind == "?") m.kind = "Sonstige";
 			m.edid = q.edid;
 			m.category = Category(q);
 			m.state = st;
 			m.stage = q.stage;
-			m.description = ShortText(q, m.kind, m.details);
+			m.description = ShortText(m.kind);
 			d.missions.push_back(std::move(m));
 		}
 		return d;
@@ -988,6 +1070,16 @@ namespace
 			Guard("Fetch quests", ask);
 		}
 		LogCandidates();
+		if (g_huntNext) {
+			g_huntNext = false;
+			int n = 0;
+			for (const auto& q : g_candidates)
+				if (State(q) == 0 && q.ptr && n < 2) {
+					auto hunt = [&]() { StringHunt(q); };
+					Guard("string hunt", hunt);
+					++n;
+				}
+		}
 		RequestNames();
 		Redraw();
 		REX::INFO("refresh done");
@@ -1036,6 +1128,7 @@ namespace
 		switch (a_ev->type) {
 		case STARPHONE_EVENT_OPEN:
 			g_pageShown = false;
+			if (target == "settings") g_board.Options();
 			g_sqvAsked.clear();
 			Refresh();
 			break;
@@ -1046,11 +1139,16 @@ namespace
 			MB::Action act;
 			const bool used = g_board.Key(a_ev->key, act);
 			if (act.type == MB::Action::kAccept) Accept(act.id, false);
-			if (act.type == MB::Action::kRefresh) Refresh();
+			if (act.type == MB::Action::kLanguage) {
+				MB::SetGerman(act.id == 1);
+				if (HAS(StoreSet)) g_api->StoreSet(g_app, STARPHONE_STORE_GLOBAL, "language", act.id == 1 ? "de" : "en");
+				REX::INFO("language: {}", act.id == 1 ? "de" : "en");
+				Redraw();
+			} else if (act.type == MB::Action::kRefresh) Refresh();
 			else if (act.type == MB::Action::kRawDump) {
 				g_dumpNext = true;
 				Refresh();
-				if (HAS(Notify)) g_api->Notify(g_app, "Mission Board", "Rohdaten stehen im Log.");
+				if (HAS(Notify)) g_api->Notify(g_app, "Mission Board", MB::Tr("Raw data is in the log.", "Rohdaten stehen im Log."));
 			} else if (used) Redraw();
 			return used ? 1 : 0;
 		}
@@ -1081,7 +1179,7 @@ namespace
 					Accept(q->id, true);
 				}
 				else if (q && HAS(Notify))
-					g_api->Notify(g_app, "Mission Board", ((State(*q) == 1 ? "Angenommen: " : "Nicht angenommen: ") + FilledTitle(*q, nullptr)).c_str());
+					g_api->Notify(g_app, "Mission Board", ((State(*q) == 1 ? MB::Tr("Accepted: ", "Angenommen: ") : MB::Tr("Not accepted: ", "Nicht angenommen: ")) + FilledTitle(*q, nullptr)).c_str());
 			}
 			break;
 		case STARPHONE_EVENT_LINK:
@@ -1115,15 +1213,19 @@ namespace
 		d.drain = 0.03f;
 		d.dir = nullptr;
 		d.on_event = OnEvent;
-		d.flags = 0;
+		d.flags = STARPHONE_APP_HAS_SETTINGS;  // Settings > App settings opens the options
 		g_app = g_api->RegisterApp(&d);
 		if (g_app < 0) {
 			REX::ERROR("the phone did not add the app (too many apps?)");
 			return;
 		}
 		REX::INFO("registered with the phone as app {} (Mission Board {})", g_app, kVersion);
+		if (HAS(StoreGet)) {
+			char lang[16] = {};
+			if (g_api->StoreGet(g_app, STARPHONE_STORE_GLOBAL, "language", lang, sizeof(lang)) > 0) MB::SetGerman(std::string_view(lang) == "de");
+		}
 		std::lock_guard lk(g_lock);
-		json page = { { "id", "start" }, { "title", "Mission Board (Test)" }, { "blocks", json::array({ { { "p", "Wird beim Öffnen eingelesen." } } }) } };
+		json page = { { "id", "start" }, { "title", "Mission Board" }, { "blocks", json::array({ { { "p", "Loading..." } } }) } };
 		g_api->SetPage(g_app, page.dump().c_str());
 	}
 }

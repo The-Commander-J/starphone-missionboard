@@ -16,10 +16,26 @@ namespace MB
 			kButton{ 20, 27, 36 }, kButtonLine{ 47, 57, 70 }, kDark{ 14, 19, 27 }, kLabelDark{ 58, 42, 16 };
 
 		constexpr int kTileCat[6] = { kAll, 0, 1, 2, 3, kAccepted };
-		const char*   kTileName[6] = { "ALLE", "KAMPF", "TRANSPORT", "ERKUNDUNG", "VERDECKT", "ANGENOMMEN" };
-		const char*   kTileSub[6] = { "", "Kopfgeld · Schiffe · Säubern", "Fracht · Passagiere · Versorgung", "Vermessung",
-			  "Hacken · Sabotage · Schmuggel", "" };
-		const char*   kCatName[5] = { "KAMPF", "TRANSPORT", "ERKUNDUNG", "VERDECKT", "SONSTIGE" };
+		bool          g_german = false;
+
+		const char* TileName(int i)
+		{
+			static const char* en[6] = { "ALL", "COMBAT", "TRANSPORT", "EXPLORATION", "COVERT", "ACCEPTED" };
+			static const char* de[6] = { "ALLE", "KAMPF", "TRANSPORT", "ERKUNDUNG", "VERDECKT", "ANGENOMMEN" };
+			return (g_german ? de : en)[i];
+		}
+		const char* TileSub(int i)
+		{
+			static const char* en[6] = { "", "Bounties · Ships · Clear-outs", "Cargo · Passengers · Supply", "Surveys", "Hacking · Sabotage · Smuggling", "" };
+			static const char* de[6] = { "", "Kopfgeld · Schiffe · Säubern", "Fracht · Passagiere · Versorgung", "Vermessung", "Hacken · Sabotage · Schmuggel", "" };
+			return (g_german ? de : en)[i];
+		}
+		const char* CatName(int i)
+		{
+			static const char* en[5] = { "COMBAT", "TRANSPORT", "EXPLORATION", "COVERT", "OTHER" };
+			static const char* de[5] = { "KAMPF", "TRANSPORT", "ERKUNDUNG", "VERDECKT", "SONSTIGE" };
+			return (g_german ? de : en)[std::clamp(i, 0, 4)];
+		}
 
 		std::string Upper(std::string a_s)
 		{
@@ -126,9 +142,9 @@ namespace MB
 		{
 			if (m.state == 3) return kOff;
 			const std::string& k = m.kind;
-			if (k == "Kopfgeld") return { 214, 66, 44 };
-			if (k == "Schiffsjagd" || k == "Piraterie") return { 198, 154, 240 };
-			if (k == "Säubern" || k == "Rettung") return { 240, 166, 74 };
+			if (k == "bounty") return { 214, 66, 44 };
+			if (k == "shipbounty" || k == "piracy") return { 198, 154, 240 };
+			if (k == "clear" || k == "rescue") return { 240, 166, 74 };
 			switch (m.category) {
 			case 1: return kGreen;
 			case 2: return { 74, 159, 224 };
@@ -140,23 +156,40 @@ namespace MB
 		std::string StateText(const Mission& m)
 		{
 			switch (m.state) {
-			case 0: return "Auf dem Board";
-			case 1: return std::format("Angenommen (Stufe {})", m.stage);
-			case 3: return "Nur am Abholort";
+			case 0: return Tr("On the board", "Auf dem Board");
+			case 1: return std::format("{} {})", Tr("Accepted (stage", "Angenommen (Stufe"), m.stage);
+			case 3: return Tr("Only at a pickup place", "Nur am Abholort");
 			default: return "–";
 			}
 		}
 	}
 
+	void SetGerman(bool a_on) { g_german = a_on; }
+	bool German() { return g_german; }
+
+	std::string KindName(const std::string& k)
+	{
+		static const std::pair<const char*, std::pair<const char*, const char*>> names[] = {
+			{ "bounty", { "Bounty", "Kopfgeld" } }, { "shipbounty", { "Ship bounty", "Schiffsjagd" } }, { "piracy", { "Piracy", "Piraterie" } },
+			{ "clear", { "Clear-out", "Säubern" } }, { "rescue", { "Rescue", "Rettung" } }, { "cargo", { "Cargo", "Fracht" } },
+			{ "passenger", { "Passengers", "Passagiere" } }, { "supply", { "Supply", "Versorgung" } }, { "survey", { "Survey", "Vermessung" } },
+			{ "hack", { "Hacking", "Hacken" } }, { "sabotage", { "Sabotage", "Sabotage" } }, { "evidence", { "Evidence", "Beweise" } },
+			{ "smuggle", { "Smuggling", "Schmuggel" } }, { "steal", { "Theft", "Diebstahl" } },
+		};
+		for (const auto& [key, n] : names)
+			if (k == key) return g_german ? n.second : n.first;
+		return g_german ? "Sonstige" : "Other";
+	}
+
 	std::vector<Board::Tab> Board::Tabs(const BoardData& d) const
 	{
-		std::vector<Tab> tabs{ { "ALLE", 0 } };
+		std::vector<Tab> tabs{ { Tr("ALL", "ALLE"), 0 } };
 		for (const auto& m : d.missions) {
 			const bool mine = m_cat == kAccepted ? m.state == 1 : (m.state == 0 || m.state == 3) && (m_cat == kAll || m.category == m_cat);
 			if (!mine) continue;
 			++tabs[0].n;
 			if (m_cat == kAll || m_cat == kAccepted) continue;  // no kind tabs on "Alle" and "Angenommen": too many
-			const std::string name = Upper(m.kind);
+			const std::string name = Upper(KindName(m.kind));
 			auto              it = std::find_if(tabs.begin() + 1, tabs.end(), [&](const Tab& t) { return t.name == name; });
 			if (it == tabs.end()) tabs.push_back({ name, 1 });
 			else ++it->n;
@@ -176,7 +209,7 @@ namespace MB
 				if (!mine) continue;
 				if (m_cat != kAccepted && m.state != (pass == 0 ? 0 : 3)) continue;
 				if (m_cat == kAccepted && pass == 1) continue;
-				if (!tab.empty() && Upper(m.kind) != tab) continue;
+				if (!tab.empty() && Upper(KindName(m.kind)) != tab) continue;
 				rows.push_back(&m);
 			}
 		return rows;
@@ -218,11 +251,25 @@ namespace MB
 				return true;
 			case kEnter:
 				if (m_tile == 6) a_action.type = Action::kRefresh;
-				else if (m_tile == 7) a_action.type = Action::kRawDump;
+				else if (m_tile == 7) m_view = 2, m_opt = 0;
 				else m_view = 1, m_cat = kTileCat[m_tile], m_tab = 0, m_row = 0, m_scroll = 0, m_focus = 0;
 				return true;
 			default:
 				return false;  // Back leaves the app
+			}
+		}
+		if (m_view == 2) {
+			switch (a_key) {
+			case kUp: m_opt = std::max(0, m_opt - 1); return true;
+			case kDown: m_opt = std::min(1, m_opt + 1); return true;
+			case kLeft:
+			case kRight:
+			case kEnter:
+				if (m_opt == 0) a_action = { Action::kLanguage, g_german ? 0u : 1u };  // the plugin saves it and sets it
+				else if (a_key == kEnter) a_action.type = Action::kRawDump;
+				return true;
+			case kBack: m_view = 0; return true;
+			default: return false;
 			}
 		}
 		switch (a_key) {
@@ -362,11 +409,11 @@ namespace MB
 			if (!more.empty()) c.Text(x + tw - int(9 * s) - mw, ny + int(2 * s), more, 11 * s, kFaint);
 			// the label bar
 			c.Fill(x + 1, y + th - lh, tw - 2, lh - 1, sel ? kAmber : kTileLabel, sel ? 1.0f : 0.8f);
-			std::string sub = kTileSub[i];
-			if (nl) sub = std::format("{} nur am Abholort", nl);
+			std::string sub = TileSub(i);
+			if (nl) sub = std::format("{} {}", nl, Tr("only at a pickup place", "nur am Abholort"));
 			const Rgb lc = sel ? kDark : dim ? kFaint : kSoft;
 			const int ly = y + th - lh + (sub.empty() ? int(13 * s) : int(6 * s));
-			c.TextCentered(x + tw / 2, ly, kTileName[i], 12 * s, lc);
+			c.TextCentered(x + tw / 2, ly, TileName(i), 12 * s, lc);
 			if (!sub.empty()) {
 				const std::string fit = c.Fit(sub, 9 * s, tw - int(8 * s));
 				c.TextCentered(x + tw / 2, ly + int(17 * s), fit, 9 * s, sel ? kLabelDark : kMuted);
@@ -376,7 +423,7 @@ namespace MB
 		const int by = y0 + 2 * th + gap + int(12 * s), bh = int(26 * s);
 		int       bx = pad;
 		for (int b = 0; b < 2; ++b) {
-			const char* label = b == 0 ? "Neu einlesen" : "Rohdaten ins Log";
+			const char* label = b == 0 ? Tr("Refresh", "Neu einlesen") : Tr("Options", "Optionen");
 			const int   bw = c.TextWidth(label, 12 * s) + int(18 * s);
 			const bool  sel = m_tile == 6 + b;
 			c.Fill(bx, by, bw, bh, kButton);
@@ -385,19 +432,19 @@ namespace MB
 			c.Text(bx + int(9 * s), by + int(6 * s), label, 12 * s, kSoft);
 			bx += bw + int(10 * s);
 		}
-		std::string info = "Prototyp " + d.version;
-		if (!d.fault.empty()) info += " · Lesefehler: " + d.fault;
+		std::string info = Tr("Prototype ", "Prototyp ") + d.version;
+		if (!d.fault.empty()) info += Tr(" · read error: ", " · Lesefehler: ") + d.fault;
 		c.Text(bx + int(4 * s), by + int(7 * s), c.Fit(info, 10 * s, W - pad - bx - int(4 * s)), 10 * s, kFaint);
 
-		DrawFoot(c, s, d.pickupNote, m_tile >= 6 ? std::vector<std::pair<std::string, std::string>>{ { "Enter", "Ausführen" } }
-		                                           : std::vector<std::pair<std::string, std::string>>{ { "↑↓←→", "Wählen" }, { "Enter", "Öffnen" } });
+		DrawFoot(c, s, d.pickupNote, m_tile >= 6 ? std::vector<std::pair<std::string, std::string>>{ { "Enter", Tr("Select", "Ausführen") } }
+		                                           : std::vector<std::pair<std::string, std::string>>{ { "↑↓←→", Tr("Select", "Wählen") }, { "Enter", Tr("Open", "Öffnen") } });
 	}
 
 	void Board::DrawCategory(Canvas& c, float s, const BoardData& d)
 	{
 		const auto  tabs = Tabs(d);
 		const auto  rows = Rows(d);
-		std::string title = m_cat == kAll ? "ALLE MISSIONEN" : m_cat == kAccepted ? "ANGENOMMEN" : kCatName[std::clamp(m_cat, 0, 4)];
+		std::string title = m_cat == kAll ? Tr("ALL MISSIONS", "ALLE MISSIONEN") : m_cat == kAccepted ? Tr("ACCEPTED", "ANGENOMMEN") : CatName(m_cat);
 		DrawHeader(c, s, d, title, std::to_string(tabs[0].n));
 		const int pad = int(30 * s), W = c.W();
 
@@ -421,7 +468,7 @@ namespace MB
 		if (m_row >= m_scroll + visible) m_scroll = m_row - visible + 1;
 		m_scroll = std::clamp(m_scroll, 0, std::max(0, int(rows.size()) - visible));
 		if (rows.empty())
-			c.Text(lx, ly + int(8 * s), m_cat == kAccepted ? "Keine angenommenen Missionen." : "Keine Missionen hier.", 13 * s, kMuted);
+			c.Text(lx, ly + int(8 * s), m_cat == kAccepted ? Tr("No accepted missions.", "Keine angenommenen Missionen.") : Tr("No missions here.", "Keine Missionen hier."), 13 * s, kMuted);
 		for (int i = m_scroll; i < int(rows.size()) && i < m_scroll + visible; ++i) {
 			const Mission& m = *rows[i];
 			const int      y = ly + (i - m_scroll) * (rh + rg);
@@ -430,9 +477,9 @@ namespace MB
 			c.Fill(lx, y, int(4 * s), rh, KindColor(m));
 			if (sel) c.Frame(lx - int(2 * s), y - int(2 * s), lw + int(4 * s), rh + int(4 * s), std::max(2, int(2 * s)), m_focus == 0 ? kSel : kFaint);
 			const Rgb   ink = later ? kFaint : kText;
-			std::string sub = m.kind;
-			if (later) sub += " · nur am Abholort";
-			else if (m.state == 1) sub += std::format(" · Stufe {}", m.stage);
+			std::string sub = KindName(m.kind);
+			if (later) sub += Tr(" · only at a pickup place", " · nur am Abholort");
+			else if (m.state == 1) sub += std::format(" · {} {}", Tr("stage", "Stufe"), m.stage);
 			c.Text(lx + int(12 * s), y + int(7 * s), c.Fit(m.title, 13 * s, lw - int(20 * s)), 13 * s, ink);
 			c.Text(lx + int(12 * s), y + int(26 * s), c.Fit(sub, 10 * s, lw - int(20 * s)), 10 * s, kMuted);
 		}
@@ -450,7 +497,7 @@ namespace MB
 			c.Fill(px, py, int(3 * s), ph, edge);
 			const int ix = px + int(14 * s), iw = pw - int(24 * s);
 			int       y = py + int(10 * s);
-			c.Text(ix, y, Upper(m.kind) + (m.category < 4 ? " · " + std::string(kCatName[m.category]) : ""), 10 * s, kMuted);
+			c.Text(ix, y, Upper(KindName(m.kind)) + (m.category < 4 ? " · " + std::string(CatName(m.category)) : ""), 10 * s, kMuted);
 			y += int(18 * s);
 			for (const auto& line : c.Wrap(m.title, 17 * s, iw, 3)) {
 				c.Text(ix, y, line, 17 * s, kText);
@@ -470,19 +517,19 @@ namespace MB
 				y += int(8 * s);
 			}
 			for (const auto& [k, v] : m.details) kv(k.c_str(), v, kText);
-			kv("Status", StateText(m), m.state == 1 ? kGreen : m.state == 3 ? kFaint : kSoft);
+			kv(Tr("Status", "Status"), StateText(m), m.state == 1 ? kGreen : m.state == 3 ? kFaint : kSoft);
 			kv("Form-ID", std::format("{:08X}", m.id), kSoft);
 			kv("Editor-ID", m.edid, kSoft);
 			if (m.state == 3) {
 				y += int(6 * s);
-				for (const auto& line : c.Wrap("Fracht und Passagiere werden an einem Ort verladen, an dem das Spiel sie anbietet (z. B. New Atlantis). Lande oder docke dort an, dann kannst du annehmen.", 11 * s, iw, 5)) {
+				for (const auto& line : c.Wrap(Tr("Cargo and passengers are loaded at a place where the game offers them (e.g. New Atlantis). Land or dock there, then you can accept.", "Fracht und Passagiere werden an einem Ort verladen, an dem das Spiel sie anbietet (z. B. New Atlantis). Lande oder docke dort an, dann kannst du annehmen."), 11 * s, iw, 5)) {
 					c.Text(ix, y, line, 11 * s, { 181, 188, 198 });
 					y += int(16 * s);
 				}
 			}
 			// the button
 			const int   bh = int(28 * s), by = py + ph - bh - int(10 * s);
-			std::string label = m.state == 0 ? "Annehmen" : m.state == 3 ? "Annehmen nur am Abholort" : "Angenommen";
+			std::string label = m.state == 0 ? Tr("Accept", "Annehmen") : m.state == 3 ? Tr("Accept only at a pickup place", "Annehmen nur am Abholort") : Tr("Accepted", "Angenommen");
 			const int   bw = std::min(iw, c.TextWidth(label, 12 * s) + int(20 * s));
 			const bool  focus = m_focus == 1 && m.state == 0;
 			c.Fill(ix, by, bw, bh, focus ? kGreenDark : kButton);
@@ -492,14 +539,48 @@ namespace MB
 		}
 
 		std::vector<std::pair<std::string, std::string>> keys;
-		if (m_focus == 1) keys = { { "Enter", "Annehmen" }, { "Zurück", "Abbrechen" } };
+		if (m_focus == 1) keys = { { "Enter", Tr("Accept", "Annehmen") }, { Tr("Back", "Zurück"), Tr("Cancel", "Abbrechen") } };
 		else {
 			if (tabs.size() > 1) keys.push_back({ "←→", "Filter" });
 			keys.push_back({ "↑↓", "Mission" });
-			if (m_selState == 0) keys.push_back({ "Enter", "Annehmen" });
-			keys.push_back({ "Zurück", "Übersicht" });
+			if (m_selState == 0) keys.push_back({ "Enter", Tr("Accept", "Annehmen") });
+			keys.push_back({ Tr("Back", "Zurück"), Tr("Overview", "Übersicht") });
 		}
 		DrawFoot(c, s, "", keys);
+	}
+
+	void Board::DrawOptions(Canvas& c, float s, const BoardData& d)
+	{
+		DrawHeader(c, s, d, Tr("OPTIONS", "OPTIONEN"), "");
+		const int pad = int(30 * s), W = c.W(), rh = int(54 * s);
+		int       y = int(86 * s);
+		for (int i = 0; i < 2; ++i) {
+			const bool sel = m_opt == i;
+			c.Fill(pad, y, W - 2 * pad, rh, sel ? kRowSel : kRow, 0.9f);
+			if (sel) c.Frame(pad - int(2 * s), y - int(2 * s), W - 2 * pad + int(4 * s), rh + int(4 * s), std::max(2, int(2 * s)), kSel);
+			if (i == 0) {
+				c.Text(pad + int(14 * s), y + int(9 * s), Tr("Language", "Sprache"), 15 * s, kText);
+				c.Text(pad + int(14 * s), y + int(31 * s), Tr("Texts of the app (names come from the game)", "Texte der App (Namen kommen aus dem Spiel)"), 10 * s, kMuted);
+				// two choices at the right, the current one filled
+				int x = W - pad - int(14 * s);
+				for (int k = 1; k >= 0; --k) {
+					const char* label = k == 0 ? "English" : "Deutsch";
+					const bool  on = (k == 1) == g_german;
+					const int   w = c.TextWidth(label, 12 * s) + int(20 * s), h = int(26 * s);
+					x -= w;
+					if (on) c.Fill(x, y + (rh - h) / 2, w, h, kAmber);
+					c.Frame(x, y + (rh - h) / 2, w, h, std::max(1, int(s)), on ? kAmber : kRule);
+					c.Text(x + int(10 * s), y + (rh - h) / 2 + int(6 * s), label, 12 * s, on ? kDark : kMuted);
+					x -= int(8 * s);
+				}
+			} else {
+				c.Text(pad + int(14 * s), y + int(9 * s), Tr("Raw data to the log", "Rohdaten ins Log"), 15 * s, kText);
+				c.Text(pad + int(14 * s), y + int(31 * s), Tr("For testing: the quests' bytes and stages go to StarPhoneMissionBoard.log", "Zum Testen: Bytes und Stufen der Quests kommen in StarPhoneMissionBoard.log"), 10 * s, kMuted);
+			}
+			y += rh + int(10 * s);
+		}
+		DrawFoot(c, s, "", m_opt == 0 ? std::vector<std::pair<std::string, std::string>>{ { "←→", Tr("Change", "Ändern") }, { Tr("Back", "Zurück"), Tr("Overview", "Übersicht") } }
+		                               : std::vector<std::pair<std::string, std::string>>{ { "Enter", Tr("Write", "Schreiben") }, { Tr("Back", "Zurück"), Tr("Overview", "Übersicht") } });
 	}
 
 	Image Board::Draw(const BoardData& d, int a_w, int a_h)
@@ -515,6 +596,7 @@ namespace MB
 		for (int y = 0; y < c.H(); y += step) c.Fill(0, y, c.W(), 1, kGridLine, 0.6f);
 		if (m_view == 1) Clamp(d);
 		if (m_view == 0) DrawHome(c, s, d);
+		else if (m_view == 2) DrawOptions(c, s, d);
 		else DrawCategory(c, s, d);
 		return c.Take();
 	}

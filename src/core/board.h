@@ -15,7 +15,7 @@ namespace MB
 	struct Mission
 	{
 		uint32_t    id = 0;
-		std::string title, kind, edid;  // kind: "Kopfgeld", "Fracht" ... (the filter tabs)
+		std::string title, kind, edid;  // kind: "bounty", "cargo" ... (KindName; the filter tabs)
 		int         category = 4;       // 0 Kampf, 1 Transport, 2 Erkundung, 3 Verdeckt, 4 Sonstige
 		int         state = 0;          // 0 on the board, 1 accepted, 3 only at a pickup place
 		int         stage = 0;
@@ -36,11 +36,18 @@ namespace MB
 	// what a key asks the plugin to do
 	struct Action
 	{
-		enum Type { kNone, kAccept, kRefresh, kRawDump } type = kNone;
+		enum Type { kNone, kAccept, kRefresh, kRawDump, kLanguage } type = kNone;  // kLanguage: id 1 German, 0 English
 		uint32_t id = 0;
 	};
 
 	inline constexpr int kAll = 8, kAccepted = 9;
+
+	// the board's language: English unless the player picks German in the options
+	void        SetGerman(bool a_on);
+	bool        German();
+	inline const char* Tr(const char* a_en, const char* a_de) { return German() ? a_de : a_en; }
+	// a mission kind ("bounty", "cargo" ...) in the board's language
+	std::string KindName(const std::string& a_key);
 
 	class Board
 	{
@@ -53,6 +60,7 @@ namespace MB
 		Image Draw(const BoardData& a_data, int a_w, int a_h);
 
 		void Home() { m_view = 0; }
+		void Options() { m_view = 2, m_opt = 0; }
 		bool AtHome() const { return m_view == 0; }
 
 	private:
@@ -68,11 +76,13 @@ namespace MB
 		void DrawHeader(Canvas& c, float s, const BoardData& d, const std::string& a_title, const std::string& a_count);
 		void DrawHome(Canvas& c, float s, const BoardData& d);
 		void DrawCategory(Canvas& c, float s, const BoardData& d);
+		void DrawOptions(Canvas& c, float s, const BoardData& d);
 		void DrawFoot(Canvas& c, float s, const std::string& a_left, const std::vector<std::pair<std::string, std::string>>& a_keys);
 
 		int m_h = 0;         // height in use (the picture minus the bottom margin)
-		int m_view = 0;      // 0 start, 1 category
-		int m_tile = 0;      // start: 0..5 tiles, 6 "Neu einlesen", 7 "Rohdaten"
+		int m_view = 0;      // 0 start, 1 category, 2 options
+		int m_tile = 0;      // start: 0..5 tiles, 6 refresh, 7 options
+		int m_opt = 0;       // options: 0 language, 1 raw dump
 		int m_cat = kAll;    // the open category
 		int m_tab = 0;       // filter tab
 		int m_row = 0;       // selected mission
