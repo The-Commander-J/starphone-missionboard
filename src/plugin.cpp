@@ -515,7 +515,7 @@ namespace
 					++lines;
 					continue;
 				}
-				if (n.depth < 3 && seen.insert(v).second) queue.push_back({ v, n.depth == 0 ? 0x100 : 0x80, path, n.depth + 1 });
+				if (n.depth < 3 && seen.insert(v).second) queue.push_back({ v, std::size_t(n.depth == 0 ? 0x100 : 0x80), path, n.depth + 1 });
 			}
 		}
 		REX::INFO("string hunt: {} blocks read, {} texts", nodes, lines);
