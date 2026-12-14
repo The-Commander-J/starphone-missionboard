@@ -29,7 +29,7 @@ namespace MB
 		bool                 atPickup = false;
 		std::vector<Mission> missions;
 		std::string          version, fault;
-		int                  bottomMargin = 40;  // pixels at the bottom the phone's frame covers (at 566 high)
+		int                  bottomMargin = 0;   // pixels at the bottom the phone's frame covers (at 566 high)
 	};
 
 	// what a key asks the plugin to do

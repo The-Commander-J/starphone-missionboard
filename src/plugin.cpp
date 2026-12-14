@@ -1,4 +1,4 @@
-// StarPhone Mission Board 0.1.1 (prototype): finds the mission board quests of the game and shows them on the
+// StarPhone Mission Board 0.1.2 (prototype): finds the mission board quests of the game and shows them on the
 // StarPhone Pro Max as a plain list page, so they can be compared in the game with the real mission board.
 //
 // What it reads (to be checked in the game; the log says what was found):
@@ -47,7 +47,7 @@
 
 namespace
 {
-	constexpr const char* kVersion = "0.1.1";
+	constexpr const char* kVersion = "0.1.2";
 	constexpr const char* kAppId = "missionboard";
 	constexpr const char* kIniPath = "Data\\SFSE\\Plugins\\StarPhoneMissionBoard.ini";
 	constexpr const char* kPhoneIni = "Data\\SFSE\\Plugins\\PhoneTest.ini";
@@ -81,7 +81,7 @@ namespace
 		int                      readyStage = 5;    // MissionQuestScript.ReadyStage
 		int                      acceptStage_ = 10;  // MissionQuestScript.AcceptStage
 		bool                     names = true;       // fill <Alias=...> from sqv
-		int                      bottomMargin = 40;  // [display] pixels the phone's frame covers at the bottom
+		int                      bottomMargin = 0;   // [display] pixels the phone's frame covers at the bottom
 	} g_config;
 
 	std::string Lower(std::string a_s)
@@ -128,7 +128,7 @@ namespace
 		  << "names=1\n\n"
 		  << "[display]\n"
 		  << "; pixels at the bottom of the board that the phone's frame covers (at 566 pixels high)\n"
-		  << "bottom_margin=40\n";
+		  << "bottom_margin=0\n";
 	}
 
 	void ReadIni()
@@ -494,28 +494,43 @@ namespace
 	std::set<std::string> g_placeKeywords;     // keywords of the player's location and its parents (lower case)
 	std::string g_placeName;
 
+	std::string g_shipPlace;  // where the ship is, while the player is inside it
+
 	void ReadPlace()
 	{
 		g_atPickup = false;
 		g_placeName.clear();
 		g_placeKeywords.clear();
+		g_shipPlace.clear();
 		std::string chain;
-		auto        walk = [&]() {
-            auto* player = RE::PlayerCharacter::GetSingleton();
-            RE::BGSLocation* loc = player ? player->GetCurrentLocation() : nullptr;
-            for (int depth = 0; loc && depth < 8; ++depth) {
-                const char* n = loc->GetFullName();
-                if (depth == 0) g_placeName = n ? n : "";
-                chain += std::format(" > {:08X} '{}' [", loc->GetFormID(), n ? n : "");
-                for (auto* kw : loc->keywords) {
-                    const char* e = kw ? kw->GetFormEditorID() : nullptr;
-                    if (!e) continue;
-                    chain += std::string(e) + " ";
-                    g_placeKeywords.insert(Lower(e));
-                }
-                chain += "]";
-                loc = loc->parentLocation.get();
-            }
+		// the keywords of a location and its parents; the name of the first one
+		auto add = [&](RE::BGSLocation* loc, std::string& a_name) {
+			for (int depth = 0; loc && depth < 8; ++depth) {
+				const char* n = loc->GetFullName();
+				if (depth == 0) a_name = n ? n : "";
+				chain += std::format(" > {:08X} '{}' [", loc->GetFormID(), n ? n : "");
+				for (auto* kw : loc->keywords) {
+					const char* e = kw ? kw->GetFormEditorID() : nullptr;
+					if (!e) continue;
+					chain += std::string(e) + " ";
+					g_placeKeywords.insert(Lower(e));
+				}
+				chain += "]";
+				loc = loc->parentLocation.get();
+			}
+		};
+		auto walk = [&]() {
+			auto* player = RE::PlayerCharacter::GetSingleton();
+			add(player ? player->GetCurrentLocation() : nullptr, g_placeName);
+			// inside the ship: where the ship is (landed or docked counts as being there, also for pickups)
+			if (!player || !g_placeKeywords.count("loctypeshipinterior")) return;
+			RE::TESObjectREFR* ship = player->GetSpaceship();
+			if (!ship) return;
+			const bool landed = ship->IsSpaceshipLanded(), docked = ship->IsSpaceshipDocked();
+			RE::BGSLocation* at = ship->GetCurrentLocation();
+			chain += std::format(" | ship {:08X} landed {} docked {}", ship->GetFormID(), int(landed), int(docked));
+			if (landed || docked) add(at, g_shipPlace);
+			else if (const char* n = at ? at->GetFullName() : nullptr) g_shipPlace = n;
 		};
 		Guard("location", walk);
 		for (const auto& [w, kw] : g_config.pickup)
@@ -696,6 +711,11 @@ namespace
 		d.place = QueryText("place");
 		if (d.place.empty()) d.place = g_placeName;
 		d.system = QueryText("system");
+		if (!g_shipPlace.empty()) {
+			const std::string sys = d.system;
+			d.system = g_shipPlace;
+			if (!sys.empty() && sys != "—" && sys != "-" && sys != g_shipPlace) d.system += " · " + sys;
+		}
 		d.date = QueryText("date");
 		d.version = kVersion;
 		d.fault = g_fault;
