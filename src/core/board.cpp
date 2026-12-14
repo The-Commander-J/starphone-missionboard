@@ -19,6 +19,7 @@ namespace MB
 
 		constexpr int kTileCat[6] = { kAll, 0, 1, 2, 3, kAccepted };
 		bool          g_german = false;
+		bool          g_debug = false;
 
 		const char* TileName(int i)
 		{
@@ -168,6 +169,8 @@ namespace MB
 
 	void SetGerman(bool a_on) { g_german = a_on; }
 	bool German() { return g_german; }
+	void SetDebug(bool a_on) { g_debug = a_on; }
+	bool Debug() { return g_debug; }
 
 	std::string KindName(const std::string& k)
 	{
@@ -263,11 +266,12 @@ namespace MB
 		if (m_view == 2) {
 			switch (a_key) {
 			case kUp: m_opt = std::max(0, m_opt - 1); return true;
-			case kDown: m_opt = std::min(1, m_opt + 1); return true;
+			case kDown: m_opt = std::min(2, m_opt + 1); return true;
 			case kLeft:
 			case kRight:
 			case kEnter:
 				if (m_opt == 0) a_action = { Action::kLanguage, g_german ? 0u : 1u };  // the plugin saves it and sets it
+				else if (m_opt == 1) a_action = { Action::kDebug, g_debug ? 0u : 1u };
 				else if (a_key == kEnter) a_action.type = Action::kRawDump;
 				return true;
 			case kBack: m_view = 0; return true;
@@ -510,14 +514,21 @@ namespace MB
 				y += int(22 * s);
 			}
 			y += int(8 * s);
+			// the label column is as wide as the widest label (game labels like "Your Passenger Space" are long), at most 45 %
+			std::vector<std::string> labels;
+			for (const auto& kvp : m.details) labels.push_back(kvp.first);
+			if (g_debug) labels.insert(labels.end(), { Tr("Status", "Status"), "Form-ID", "Editor-ID" });
+			int lw = int(60 * s);
+			for (const auto& l : labels) lw = std::max(lw, c.TextWidth(l, 11 * s));
+			lw = std::min(lw + int(12 * s), iw * 45 / 100);
 			auto kv = [&](const char* a_k, const std::string& a_v, Rgb a_c) {
-				c.Text(ix, y + int(1 * s), a_k, 11 * s, kMuted);
-				c.Text(ix + int(78 * s), y, c.Fit(a_v, 12 * s, iw - int(78 * s)), 12 * s, a_c);
+				c.Text(ix, y + int(1 * s), c.Fit(a_k, 11 * s, lw - int(8 * s)), 11 * s, kMuted);
+				c.Text(ix + lw, y, c.Fit(a_v, 12 * s, iw - lw), 12 * s, a_c);
 				y += int(20 * s);
 			};
 			if (!m.description.empty()) {
 				// as many lines as fit above the rows and the button; paragraphs of the game's text kept
-				const int rows = int(m.details.size()) + 3;
+				const int rows = int(labels.size());
 				const int below = rows * int(20 * s) + (m.state == 3 ? 6 * int(16 * s) : 0) + int(28 * s) + int(10 * s) + int(16 * s);
 				int       left = std::max(1, (py + ph - below - y) / int(17 * s));
 				std::vector<std::string> paras;
@@ -535,9 +546,11 @@ namespace MB
 				y += int(8 * s);
 			}
 			for (const auto& [k, v] : m.details) kv(k.c_str(), v, kText);
-			kv(Tr("Status", "Status"), StateText(m), m.state == 1 ? kGreen : m.state == 3 ? kFaint : kSoft);
-			kv("Form-ID", std::format("{:08X}", m.id), kSoft);
-			kv("Editor-ID", m.edid, kSoft);
+			if (g_debug) {
+				kv(Tr("Status", "Status"), StateText(m), m.state == 1 ? kGreen : m.state == 3 ? kFaint : kSoft);
+				kv("Form-ID", std::format("{:08X}", m.id), kSoft);
+				kv("Editor-ID", m.edid, kSoft);
+			}
 			if (m.state == 3) {
 				y += int(6 * s);
 				for (const auto& line : c.Wrap(Tr("Cargo and passengers are loaded at a place where the game offers them (e.g. New Atlantis). Land or dock there, then you can accept.", "Fracht und Passagiere werden an einem Ort verladen, an dem das Spiel sie anbietet (z. B. New Atlantis). Lande oder docke dort an, dann kannst du annehmen."), 11 * s, iw, 5)) {
@@ -572,7 +585,7 @@ namespace MB
 		DrawHeader(c, s, d, Tr("OPTIONS", "OPTIONEN"), "");
 		const int pad = int(30 * s), W = c.W(), rh = int(54 * s);
 		int       y = int(86 * s);
-		for (int i = 0; i < 2; ++i) {
+		for (int i = 0; i < 3; ++i) {
 			const bool sel = m_opt == i;
 			c.Fill(pad, y, W - 2 * pad, rh, sel ? kRowSel : kRow, 0.9f);
 			if (sel) c.Frame(pad - int(2 * s), y - int(2 * s), W - 2 * pad + int(4 * s), rh + int(4 * s), std::max(2, int(2 * s)), kSel);
@@ -591,13 +604,27 @@ namespace MB
 					c.Text(x + int(10 * s), y + (rh - h) / 2 + int(6 * s), label, 12 * s, on ? kDark : kMuted);
 					x -= int(8 * s);
 				}
+			} else if (i == 1) {
+				c.Text(pad + int(14 * s), y + int(9 * s), Tr("Show test info", "Testinfos anzeigen"), 15 * s, kText);
+				c.Text(pad + int(14 * s), y + int(31 * s), Tr("Status, form ID and editor ID in the mission details", "Status, Form-ID und Editor-ID in den Missionsdetails"), 10 * s, kMuted);
+				int x = W - pad - int(14 * s);
+				for (int k = 1; k >= 0; --k) {
+					const char* label = k == 0 ? Tr("Off", "Aus") : Tr("On", "An");
+					const bool  on = (k == 1) == g_debug;
+					const int   w = c.TextWidth(label, 12 * s) + int(20 * s), h = int(26 * s);
+					x -= w;
+					if (on) c.Fill(x, y + (rh - h) / 2, w, h, kAmber);
+					c.Frame(x, y + (rh - h) / 2, w, h, std::max(1, int(s)), on ? kAmber : kRule);
+					c.Text(x + int(10 * s), y + (rh - h) / 2 + int(6 * s), label, 12 * s, on ? kDark : kMuted);
+					x -= int(8 * s);
+				}
 			} else {
 				c.Text(pad + int(14 * s), y + int(9 * s), Tr("Raw data to the log", "Rohdaten ins Log"), 15 * s, kText);
 				c.Text(pad + int(14 * s), y + int(31 * s), Tr("For testing: the quests' bytes and stages go to StarPhoneMissionBoard.log", "Zum Testen: Bytes und Stufen der Quests kommen in StarPhoneMissionBoard.log"), 10 * s, kMuted);
 			}
 			y += rh + int(10 * s);
 		}
-		DrawFoot(c, s, "", m_opt == 0 ? std::vector<std::pair<std::string, std::string>>{ { "←→", Tr("Change", "Ändern") }, { Tr("Back", "Zurück"), Tr("Overview", "Übersicht") } }
+		DrawFoot(c, s, "", m_opt <= 1 ? std::vector<std::pair<std::string, std::string>>{ { "←→", Tr("Change", "Ändern") }, { Tr("Back", "Zurück"), Tr("Overview", "Übersicht") } }
 		                               : std::vector<std::pair<std::string, std::string>>{ { "Enter", Tr("Write", "Schreiben") }, { Tr("Back", "Zurück"), Tr("Overview", "Übersicht") } });
 	}
 

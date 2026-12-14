@@ -43,7 +43,7 @@ int main(int argc, char** argv)
 	add(0x00123409, "Daten von einer Station hacken", "hack", 3, 0, "MB_Hack01");
 	add(0x0012340A, "Schmuggelware nach Neon", "smuggle", 3, 3, "MB_Smuggle01");
 	add(0x0012340B, "Kopfgeld: Crimson-Fregatte", "bounty", 0, 1, "DLC_MB_BountyElite01");
-	d.missions[0].details = { { "Ziel", "Ecliptic-Anführer" }, { "Ort", "Akila" } };
+	d.missions[0].details = { { "Target Location", "Ecliptic-Anführer Hauptquartier" }, { "Your Passenger Space", "4 / 12" }, { "Ort", "Akila" } };
 	d.missions[0].description = "Tracker's Alliance Contract\nOutlaw activity is at an all time high. We got a lead on a particularly notorious group last seen at the Abandoned Mine on Hyla II in the Hyla system. Take them out before they cause more trouble for the settlers around the area.";
 	Board b;
 	Action a;

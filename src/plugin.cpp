@@ -53,7 +53,7 @@
 
 namespace
 {
-	constexpr const char* kVersion = "0.2.2";
+	constexpr const char* kVersion = "0.2.3";
 	constexpr const char* kAppId = "missionboard";
 	constexpr const char* kIniPath = "Data\\SFSE\\Plugins\\StarPhoneMissionBoard.ini";
 	constexpr const char* kPhoneIni = "Data\\SFSE\\Plugins\\PhoneTest.ini";
@@ -1275,6 +1275,10 @@ namespace
 				REX::INFO("language: {}", act.id == 1 ? "de" : "en");
 				EnsureTexts();
 				Redraw();
+			} else if (act.type == MB::Action::kDebug) {
+				MB::SetDebug(act.id == 1);
+				if (HAS(StoreSet)) g_api->StoreSet(g_app, STARPHONE_STORE_GLOBAL, "debug", act.id == 1 ? "1" : "0");
+				Redraw();
 			} else if (act.type == MB::Action::kRefresh) Refresh();
 			else if (act.type == MB::Action::kRawDump) {
 				g_dumpNext = true;
@@ -1355,6 +1359,8 @@ namespace
 		if (HAS(StoreGet)) {
 			char lang[16] = {};
 			if (g_api->StoreGet(g_app, STARPHONE_STORE_GLOBAL, "language", lang, sizeof(lang)) > 0) MB::SetGerman(std::string_view(lang) == "de");
+			char dbg[8] = {};
+			if (g_api->StoreGet(g_app, STARPHONE_STORE_GLOBAL, "debug", dbg, sizeof(dbg)) > 0) MB::SetDebug(std::string_view(dbg) == "1");
 		}
 		std::lock_guard lk(g_lock);
 		json page = { { "id", "start" }, { "title", "Mission Board" }, { "blocks", json::array({ { { "p", "Loading..." } } }) } };

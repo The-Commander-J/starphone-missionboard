@@ -36,7 +36,7 @@ namespace MB
 	// what a key asks the plugin to do
 	struct Action
 	{
-		enum Type { kNone, kAccept, kRefresh, kRawDump, kLanguage } type = kNone;  // kLanguage: id 1 German, 0 English
+		enum Type { kNone, kAccept, kRefresh, kRawDump, kLanguage, kDebug } type = kNone;  // kLanguage: id 1 German, 0 English; kDebug: id 1 on
 		uint32_t id = 0;
 	};
 
@@ -45,6 +45,8 @@ namespace MB
 	// the board's language: English unless the player picks German in the options
 	void        SetGerman(bool a_on);
 	bool        German();
+	void        SetDebug(bool a_on);  // test rows (status, form and editor ID) in the detail panel
+	bool        Debug();
 	inline const char* Tr(const char* a_en, const char* a_de) { return German() ? a_de : a_en; }
 	// a mission kind ("bounty", "cargo" ...) in the board's language
 	std::string KindName(const std::string& a_key);

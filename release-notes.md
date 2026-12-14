@@ -1,5 +1,7 @@
-StarPhone Mission Board 0.2.2 (Prototyp): das Mission Board auf dem StarPhone Pro Max, selbst gezeichnet nach Entwurf v2.
+StarPhone Mission Board 0.2.3 (Prototyp): das Mission Board auf dem StarPhone Pro Max, selbst gezeichnet nach Entwurf v2.
 
+- Detailzeilen überlappen nicht mehr: die Spalte für die Bezeichnung richtet sich nach der längsten (z. B. "Your Passenger Space")
+- Status, Form-ID und Editor-ID sind ausgeblendet; einschalten unter Options > Show test info
 - Englisch als Standard; Deutsch im neuen Optionsmenü (Übersicht > Options, oder Einstellungen > App-Einstellungen), wird gespeichert
 - Detailzeilen wie auf dem Board des Spiels (Target, Target Planet, Passengers ...), Beschreibung nutzt den ganzen Platz, lange Titel werden kleiner statt abgeschnitten
 - Originaltext des Boards je Mission (Mission Summary aus Starfield.esm, Text aus Starfield - Localization.ba2, Englisch oder Deutsch); wo er fehlt, ein Kurztext
