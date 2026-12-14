@@ -1,4 +1,4 @@
-// StarPhone Mission Board 0.2.0 (prototype): finds the mission board quests of the game and shows them on the
+// StarPhone Mission Board 0.2.1 (prototype): finds the mission board quests of the game and shows them on the
 // StarPhone Pro Max as a plain list page, so they can be compared in the game with the real mission board.
 //
 // What it reads (to be checked in the game; the log says what was found):
@@ -26,11 +26,13 @@
 
 #include "StarPhoneAPI.h"
 #include "core/board.h"
+#include "core/gamefiles.h"
 
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <atomic>
+#include <thread>
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>
@@ -51,7 +53,7 @@
 
 namespace
 {
-	constexpr const char* kVersion = "0.2.0";
+	constexpr const char* kVersion = "0.2.1";
 	constexpr const char* kAppId = "missionboard";
 	constexpr const char* kIniPath = "Data\\SFSE\\Plugins\\StarPhoneMissionBoard.ini";
 	constexpr const char* kPhoneIni = "Data\\SFSE\\Plugins\\PhoneTest.ini";
@@ -209,7 +211,7 @@ namespace
 	{
 		if (NowMs() > g_lateUntil.load()) return;
 		std::lock_guard lk(g_lateLock);
-		if (g_late.size() < 1024 * 1024) g_late += a_text, g_late += '\n';
+		if (g_late.size() < 4 * 1024 * 1024) g_late += a_text, g_late += '\n';
 	}
 
 	// copies a C string that may be bad memory; false on a fault
@@ -937,6 +939,110 @@ namespace
 	MB::Board g_board;
 	bool      g_pageShown = false;  // the canvas page was sent since the app opened
 
+	// ---- the game's own mission texts (Starfield.esm + the string tables), read once on a thread of our own ----
+
+	std::mutex                                  g_textLock;
+	std::map<std::uint32_t, MB::QuestTextIds>   g_textIds;      // per quest form ID (Starfield.esm forms only)
+	std::set<std::uint32_t>                     g_textAsked;    // looked up in the plugin already
+	MB::StringTables                            g_strings;
+	std::string                                 g_stringsLang;  // "en" / "de" of g_strings
+	std::atomic<bool>                           g_textBusy{ false };
+	bool                                        g_textLogged = false;
+
+	void EnsureTexts()
+	{
+		if (g_textBusy.load()) return;
+		const std::string lang = MB::German() ? "de" : "en";
+		std::set<std::uint32_t> want;
+		{
+			std::lock_guard lk(g_textLock);
+			for (const auto& q : g_candidates)
+				if ((q.id >> 24) == 0 && !g_textAsked.count(q.id) && State(q) != 2) want.insert(q.id & 0x00FFFFFF);
+			if (want.empty() && g_stringsLang == lang) return;
+			for (auto id : want) g_textAsked.insert(id);
+		}
+		g_textBusy = true;
+		std::thread([want, lang]() {
+			std::string                               log;
+			std::map<std::uint32_t, MB::QuestTextIds> ids;
+			if (!want.empty()) MB::ReadQuestTexts("Data\\Starfield.esm", want, ids, log);
+			MB::StringTables strings;
+			bool             newStrings = false;
+			{
+				std::lock_guard lk(g_textLock);
+				newStrings = g_stringsLang != lang;
+			}
+			if (newStrings) {
+				strings.Load("Data\\Starfield - Localization.ba2", "Data\\Strings", "starfield_" + lang, log);
+				if (!strings.Loaded() && lang != "en") strings.Load("Data\\Starfield - Localization.ba2", "Data\\Strings", "starfield_en", log);
+			}
+			{
+				std::lock_guard lk(g_textLock);
+				for (auto& [id, t] : ids) g_textIds[id] = std::move(t);
+				if (newStrings) g_strings = std::move(strings), g_stringsLang = lang;
+			}
+			REX::INFO("game texts ({}):\n{}", lang, log);
+			g_textBusy = false;
+			if (g_api && HAS(SetTimer)) g_api->SetTimer(g_app, "texts", 10, 0);  // back on the game's thread
+		}).detach();
+	}
+
+	// <Alias=X> / <Alias.ShortName=X> with what fills alias X, <Global=X> with the value of global X
+	std::string FillTags(const Quest& q, std::string s)
+	{
+		const auto it = g_filled.find(q.id);
+		for (std::size_t p = 0; (p = s.find('<', p)) != std::string::npos;) {
+			const auto end = s.find('>', p);
+			const auto eq = s.find('=', p);
+			if (end == std::string::npos) break;
+			if (eq == std::string::npos || eq > end) {
+				++p;
+				continue;
+			}
+			const std::string kind = s.substr(p + 1, eq - p - 1), name = s.substr(eq + 1, end - eq - 1);
+			std::string       value;
+			if (kind.rfind("Alias", 0) == 0) {
+				if (it != g_filled.end())
+					if (auto a = it->second.aliases.find(name); a != it->second.aliases.end()) value = FormName(a->second);
+			} else if (kind == "Global") {
+				float v = -1;
+				auto  get = [&]() {
+                    if (auto* g = RE::TESForm::LookupByEditorID<RE::TESGlobal>(name)) v = g->GetValue();
+				};
+				Guard("global", get);
+				if (v >= 0) {
+					value = Credits(v);
+					value.resize(value.size() - 3);  // the number without " cr"
+				}
+			}
+			if (value.empty()) value = "[" + name + "]";
+			s.replace(p, end - p + 1, value);
+			p += value.size();
+		}
+		return s;
+	}
+
+	// the game's board text of a mission (its summary, else the log entry of its ready stage); empty if not known
+	std::string GameText(const Quest& q)
+	{
+		std::lock_guard lk(g_textLock);
+		const auto      it = g_textIds.find(q.id & 0x00FFFFFF);
+		if (it == g_textIds.end() || (q.id >> 24) != 0 || !g_strings.Loaded()) return {};
+		std::string text = it->second.summary ? g_strings.Get(it->second.summary) : "";
+		if (text.empty() && it->second.readyLog) text = g_strings.Get(it->second.readyLog);
+		if (!g_textLogged) {
+			g_textLogged = true;
+			int n = 0;
+			for (const auto& [id, t] : g_textIds) {
+				if (n++ >= 8) break;
+				std::string details;
+				for (const auto& dt : t.details) details += std::format(" | {} / {} / {}", g_strings.Get(dt[0]), g_strings.Get(dt[1]), g_strings.Get(dt[2]));
+				REX::INFO("text {:08X}: summary '{}' / ready stage {} log '{}'{}", id, g_strings.Get(t.summary), t.readyStage, g_strings.Get(t.readyLog), details);
+			}
+		}
+		return text.empty() ? text : FillTags(q, text);
+	}
+
 	// a short text from the kind of mission and what the game filled in (until the game's own text can be read)
 	std::string ShortText(const std::string& a_kind)
 	{
@@ -1005,7 +1111,8 @@ namespace
 			m.category = Category(q);
 			m.state = st;
 			m.stage = q.stage;
-			m.description = ShortText(m.kind);
+			m.description = GameText(q);
+			if (m.description.empty()) m.description = ShortText(m.kind);
 			d.missions.push_back(std::move(m));
 		}
 		return d;
@@ -1081,6 +1188,7 @@ namespace
 				}
 		}
 		RequestNames();
+		EnsureTexts();
 		Redraw();
 		REX::INFO("refresh done");
 	}
@@ -1143,6 +1251,7 @@ namespace
 				MB::SetGerman(act.id == 1);
 				if (HAS(StoreSet)) g_api->StoreSet(g_app, STARPHONE_STORE_GLOBAL, "language", act.id == 1 ? "de" : "en");
 				REX::INFO("language: {}", act.id == 1 ? "de" : "en");
+				EnsureTexts();
 				Redraw();
 			} else if (act.type == MB::Action::kRefresh) Refresh();
 			else if (act.type == MB::Action::kRawDump) {
@@ -1164,6 +1273,7 @@ namespace
 			}
 			break;
 		case STARPHONE_EVENT_TIMER:
+			if (target == "texts") Redraw();
 			if (target == "names1" || target == "names2") {
 				ParseLate();
 				Redraw();

@@ -2,7 +2,7 @@
 includes("lib/commonlibsf")
 
 set_project("StarPhoneMissionBoard")
-set_version("0.2.0")
+set_version("0.2.1")
 set_languages("c++23")
 set_warnings("allextra")
 
@@ -10,9 +10,10 @@ add_rules("mode.debug", "mode.releasedbg")
 
 add_requires("stb")            -- stb_truetype: text on the canvas page
 add_requires("nlohmann_json")
+add_requires("zlib")          -- the game's string tables in its BA2 archive
 
 -- the drawn board (no game or Windows headers; also used by the test)
-local core_files = { "src/core/util.cpp", "src/core/canvas.cpp", "src/core/board.cpp" }
+local core_files = { "src/core/util.cpp", "src/core/canvas.cpp", "src/core/board.cpp", "src/core/gamefiles.cpp" }
 
 target("StarPhoneMissionBoard")
     add_rules("commonlibsf.plugin", {
@@ -22,7 +23,7 @@ target("StarPhoneMissionBoard")
     })
     add_files("src/plugin.cpp", core_files)
     add_includedirs("src", "include")
-    add_packages("stb", "nlohmann_json")
+    add_packages("stb", "nlohmann_json", "zlib")
     add_syslinks("user32")
     add_cxflags("/utf-8")
 
@@ -33,5 +34,5 @@ target("BoardTest")
     set_default(false)
     add_files("test/board_test.cpp", core_files)
     add_includedirs("src")
-    add_packages("stb")
+    add_packages("stb", "zlib")
     add_cxflags("/utf-8")

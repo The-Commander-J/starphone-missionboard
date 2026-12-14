@@ -1,11 +1,10 @@
-StarPhone Mission Board 0.2.0 (Prototyp): das Mission Board auf dem StarPhone Pro Max, selbst gezeichnet nach Entwurf v2.
+StarPhone Mission Board 0.2.1 (Prototyp): das Mission Board auf dem StarPhone Pro Max, selbst gezeichnet nach Entwurf v2.
 
 - Englisch als Standard; Deutsch im neuen Optionsmenü (Übersicht > Options, oder Einstellungen > App-Einstellungen), wird gespeichert
-- Kurzer Beschreibungstext je Mission im Detailfeld (aus Art, Ziel, Ort; bis der Originaltext des Spiels lesbar ist)
+- Originaltext des Boards je Mission (Mission Summary aus Starfield.esm, Text aus Starfield - Localization.ba2, Englisch oder Deutsch); wo er fehlt, ein Kurztext
 - Namen, Ziel, Planet, System und Belohnung aus dem Spiel (über sqv)
 - Tastenleiste unten wie die des StarPhones
 - Fracht-, Passagier- und Schmuggelmissionen nur dort, wo das Spiel sie verlädt; im Schiff zählt, wo es gelandet oder angedockt ist
 - Annehmen wie das Terminal (MissionAccepted), setstage 10 als Rückfall
-- Test: beim ersten Öffnen sucht die App in zwei Missionen nach lesbaren Texten und schreibt sie ins Log (Suche nach dem Originaltext)
 
 Installation: ZIP in den Starfield-Ordner entpacken oder mit MO2 / Vortex installieren.
