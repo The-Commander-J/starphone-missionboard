@@ -55,7 +55,7 @@
 
 namespace
 {
-	constexpr const char* kVersion = "0.2.5";
+	constexpr const char* kVersion = "0.2.6";
 	constexpr const char* kAppId = "missionboard";
 	constexpr const char* kIniPath = "Data\\SFSE\\Plugins\\StarPhoneMissionBoard.ini";
 	constexpr const char* kPhoneIni = "Data\\SFSE\\Plugins\\PhoneTest.ini";
@@ -648,6 +648,7 @@ namespace
 
 	std::string FormName(std::uint32_t a_id);
 
+	std::string g_placeSystemKey;  // Key() of the editor ID of the player's star system location
 	std::string g_placePlanet;  // the planet of the player's place (or the ship's)
 
 	// the first parent of a location (itself included) with the given type keyword (lower case): its name
@@ -668,13 +669,48 @@ namespace
 
 	struct PickupPlace
 	{
-		std::string name, system, planet;
+		std::string name, system, planet, systemKey;  // systemKey: Key() of the system location's editor ID
 	};
+
+	// names compared without case, spaces and signs; "System" and "Location" left out ("AlphaCentauriSystemLocation")
+	std::string Key(std::string a_s)
+	{
+		std::string out;
+		for (char ch : a_s)
+			if (std::isalnum(static_cast<unsigned char>(ch))) out += char(std::tolower(static_cast<unsigned char>(ch)));
+		for (const char* cut : { "location", "system", "star" })
+			if (auto at = out.find(cut); at != std::string::npos && at > 0) out.erase(at, std::strlen(cut));
+		return out;
+	}
+
+	// the editor ID of the star system a location lies in
+	std::string SystemKey(RE::BGSLocation* a_loc)
+	{
+		for (int depth = 0; a_loc && depth < 10; ++depth) {
+			for (auto* kw : a_loc->keywords) {
+				const char* e = kw ? kw->GetFormEditorID() : nullptr;
+				if (e && Lower(e) == "loctypestarsystem") {
+					const char* ed = a_loc->GetFormEditorID();
+					return ed ? Key(ed) : "";
+				}
+			}
+			a_loc = a_loc->parentLocation.get();
+		}
+		return "";
+	}
 	// every place that has a pickup keyword: keyword (lower case) -> places; read once from the game's locations
 	std::map<std::string, std::vector<PickupPlace>> g_pickupPlaces;
 	// star system name -> position in parsecs (Starfield.esm, STDT)
 	std::map<std::string, std::array<float, 3>> g_starPos;
 	bool g_pickupRead = false;
+
+	const std::array<float, 3>* StarAt(const std::string& a_name, const std::string& a_key)
+	{
+		if (auto it = g_starPos.find(Key(a_name)); !a_name.empty() && it != g_starPos.end()) return &it->second;
+		if (auto it = g_starPos.find(a_key); !a_key.empty() && it != g_starPos.end()) return &it->second;
+		return nullptr;
+	}
+	const std::array<float, 3>* StarAt(const PickupPlace& a_p) { return StarAt(a_p.system, a_p.systemKey); }
 
 	void ReadPickupPlaces()
 	{
@@ -683,13 +719,27 @@ namespace
 		std::set<std::string> wanted;
 		for (const auto& [w, kw] : g_config.pickup) wanted.insert(kw);
 		int seen = 0;
+		std::vector<RE::BGSLocation*> locs;
+		std::vector<std::pair<std::uint32_t, std::string>> starForms;  // in memory: form ID, editor ID
+		if (auto* map = *reinterpret_cast<std::uint8_t**>(kAllForms.address())) {
+			auto* lock = reinterpret_cast<RE::BSReadWriteLock*>(map + 0x30);
+			lock->LockRead();
+			const auto* entries = *reinterpret_cast<const std::uint8_t* const*>(map + 0x10);
+			const auto  capacity = std::min<std::uint64_t>(*reinterpret_cast<const std::uint64_t*>(map + 0x18), 1ull << 26);
+			auto        walk = [&]() {
+                for (std::uint64_t i = 0; entries && i < capacity; ++i) {
+                    const auto* e = entries + i * 0x18;
+                    if (*reinterpret_cast<const std::int32_t*>(e + 0x10) == -1) continue;
+                    auto* form = *reinterpret_cast<RE::TESForm* const*>(e + 8);
+                    if (!form || *reinterpret_cast<const std::uint32_t*>(e) != form->GetFormID()) continue;
+                    if (form->GetFormType() == RE::FormType::kLCTN) locs.push_back(static_cast<RE::BGSLocation*>(form));
+                }
+			};
+			Guard("form table (locations)", walk);
+			lock->UnlockRead();
+		}
 		auto scan = [&]() {
-			auto* dh = RE::TESDataHandler::GetSingleton();
-			if (!dh) return;
-			auto& arr = dh->formArrays[std::to_underlying(RE::FormType::kLCTN)].formArray;
-			for (auto& fp : arr) {
-				auto* loc = static_cast<RE::BGSLocation*>(fp.get());
-				if (!loc) continue;
+			for (auto* loc : locs) {
 				++seen;
 				const char* n = loc->GetFullName();
 				if (!n || !*n) continue;
@@ -700,7 +750,7 @@ namespace
 					if (!wanted.count(k)) continue;
 					auto& v = g_pickupPlaces[k];
 					if (std::none_of(v.begin(), v.end(), [&](const PickupPlace& p) { return p.name == n; }))
-						v.push_back({ n, ParentOf(loc, "loctypestarsystem"), ParentOf(loc, "loctypeplanet") });
+						v.push_back({ n, ParentOf(loc, "loctypestarsystem"), ParentOf(loc, "loctypeplanet"), SystemKey(loc) });
 				}
 			}
 		};
@@ -709,16 +759,19 @@ namespace
 		std::map<std::uint32_t, MB::StarPos> stars;
 		std::string                          log;
 		MB::ReadStars("Data\\Starfield.esm", stars, log);
+		int shown = 0;
 		for (const auto& [id, st] : stars) {
 			const std::array<float, 3> p{ st.x, st.y, st.z };
-			if (!st.name.empty()) g_starPos.emplace(st.name, p);
-			if (auto n = FormName(id); !n.empty()) g_starPos[n] = p;
+			if (!st.name.empty()) g_starPos.emplace(Key(st.name), p);
+			if (!st.edid.empty()) g_starPos.emplace(Key(st.edid), p);
+			if (auto n = FormName(id); !n.empty()) g_starPos.emplace(Key(n), p);
+			if (shown++ < 8) REX::INFO("  star {:06X} edid '{}' name '{}' at {:.2f} {:.2f} {:.2f} [{}]", id, st.edid, st.name, st.x, st.y, st.z, st.tags);
 		}
 		while (!log.empty() && log.back() == '\n') log.pop_back();
 		REX::INFO("pickup places: {} locations read; {}; {} star names with positions", seen, log, g_starPos.size());
 		for (const auto& [k, v] : g_pickupPlaces) {
 			std::string list;
-			for (const auto& p : v) list += std::format("{}{} ({}, {}{})", list.empty() ? "" : ", ", p.name, p.planet, p.system, g_starPos.count(p.system) ? "" : ", no position");
+			for (const auto& p : v) list += std::format("{}{} ({}, {} / {}{})", list.empty() ? "" : ", ", p.name, p.planet, p.system, p.systemKey, StarAt(p) ? "" : ", no position");
 			REX::INFO("  {}: {}", k, list);
 		}
 	}
@@ -730,7 +783,7 @@ namespace
 		ReadPickupPlaces();
 		auto it = g_pickupPlaces.find(a_kw);
 		if (it == g_pickupPlaces.end()) return "";
-		const auto here = g_starPos.find(g_placeSystem);
+		const auto* here = StarAt(g_placeSystem, g_placeSystemKey);
 		const PickupPlace* best = nullptr;
 		double             bestD = 1e30;
 		for (const auto& p : it->second) {
@@ -738,24 +791,20 @@ namespace
 			double d;
 			if (!g_placeSystem.empty() && p.system == g_placeSystem) d = !g_placePlanet.empty() && p.planet == g_placePlanet ? 0.0 : 0.5;
 			else {
-				const auto there = g_starPos.find(p.system);
-				if (here == g_starPos.end() || there == g_starPos.end()) d = 1e20;
+				const auto* there = StarAt(p);
+				if (!here || !there) d = 1e20;
 				else {
-					const double dx = here->second[0] - there->second[0], dy = here->second[1] - there->second[1], dz = here->second[2] - there->second[2];
+					const double dx = (*here)[0] - (*there)[0], dy = (*here)[1] - (*there)[1], dz = (*here)[2] - (*there)[2];
 					d = 1.0 + std::sqrt(dx * dx + dy * dy + dz * dz);
 				}
 			}
 			if (d < bestD) bestD = d, best = &p;
 		}
 		if (!best) return "";
-		std::string out = best->name;
-		std::string where = best->planet == best->name ? "" : best->planet;
-		if (best->system != g_placeSystem && !best->system.empty()) {
-			where += (where.empty() ? "" : ", ") + best->system;
-			if (bestD < 1e19) where += std::format(", {:.1f} {}", (bestD - 1.0) * 3.26156, MB::German() ? "LJ" : "LY");
-		}
-		if (!where.empty()) out += " (" + where + ")";
-		return out;
+		static std::string lastLog;
+		const auto line = std::format("nearest pick up for {}: {} ({}, {}), distance {}", a_kw, best->name, best->planet, best->system, bestD < 1e19 ? std::format("{:.2f} pc", std::max(0.0, bestD - 1.0)) : "unknown");
+		if (line != lastLog) lastLog = line, REX::INFO("{}", line);
+		return best->name;
 	}
 
 	void ReadPlace()
@@ -766,6 +815,7 @@ namespace
 		g_shipPlace.clear();
 		g_placeSystem.clear();
 		g_placePlanet.clear();
+		g_placeSystemKey.clear();
 		std::string chain;
 		// the keywords of a location and its parents; the name of the first one
 		auto add = [&](RE::BGSLocation* loc, std::string& a_name) {
@@ -780,7 +830,11 @@ namespace
 					g_placeKeywords.insert(Lower(e));
 				}
 				chain += "]";
-				if (g_placeSystem.empty() && g_placeKeywords.count("loctypestarsystem") && n) g_placeSystem = n;
+				if (g_placeSystem.empty() && g_placeKeywords.count("loctypestarsystem") && n) {
+					g_placeSystem = n;
+					const char* ed = loc->GetFormEditorID();
+					g_placeSystemKey = ed ? Key(ed) : "";
+				}
 				if (g_placePlanet.empty() && g_placeKeywords.count("loctypeplanet") && n) g_placePlanet = n;
 				loc = loc->parentLocation.get();
 			}
@@ -1232,8 +1286,8 @@ namespace
 		for (const auto& [w, kw] : g_config.pickup)
 			if (g_placeKeywords.count(kw)) here += std::string(here.empty() ? "" : ", ") + (w == "cargo" ? MB::Tr("cargo", "Fracht") : w == "passenger" ? MB::Tr("passengers", "Passagiere") : w == "smuggle" ? MB::Tr("contraband", "Schmuggelware") : w.c_str());
 		d.atPickup = !here.empty();
-		d.pickupNote = here.empty() ? MB::Tr("No pickup place: cargo and passengers only where the game loads them (e.g. New Atlantis)", "Kein Abholort: Fracht und Passagiere nur dort, wo das Spiel sie verlädt (z. B. New Atlantis)")
-		                             : MB::Tr("Pickup place for: ", "Abholort für: ") + here;
+		d.pickupNote = here.empty() ? MB::Tr("No cargo or passengers to pick up here", "Hier gibt es keine Fracht und keine Passagiere zum Abholen")
+		                             : MB::Tr("Pick up location for: ", "Abholort für: ") + here;
 		for (const auto& q : g_candidates) {
 			const int st = State(q);
 			if (st == 2) continue;
@@ -1254,7 +1308,10 @@ namespace
 			}
 			m.description = GameText(q);
 			if (m.description.empty()) m.description = ShortText(m.kind);
-			if (st == 3) m.pickup = PickupList(PickupKeyword(q), m.details);
+			if (st == 3) {
+				m.pickup = PickupList(PickupKeyword(q), m.details);
+				if (!m.pickup.empty()) m.details.insert(m.details.begin(), { MB::Tr("Pick Up Location", "Abholort"), m.pickup });
+			}
 			d.missions.push_back(std::move(m));
 		}
 		return d;

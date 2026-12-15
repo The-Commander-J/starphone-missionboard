@@ -162,7 +162,7 @@ namespace MB
 			switch (m.state) {
 			case 0: return Tr("On the board", "Auf dem Board");
 			case 1: return std::format("{} {})", Tr("Accepted (stage", "Angenommen (Stufe"), m.stage);
-			case 3: return Tr("Only at a pickup place", "Nur am Abholort");
+			case 3: return Tr("At the pick up location", "Am Abholort");
 			default: return "–";
 			}
 		}
@@ -417,7 +417,7 @@ namespace MB
 			// the label bar
 			c.Fill(x + 1, y + th - lh, tw - 2, lh - 1, sel ? kAmber : kTileLabel, sel ? 1.0f : 0.8f);
 			std::string sub = TileSub(i);
-			if (nl) sub = std::format("{} {}", nl, Tr("only at a pickup place", "nur am Abholort"));
+			if (nl) sub = std::format("{} {}", nl, Tr("at the pick up location", "am Abholort"));
 			const Rgb lc = sel ? kDark : dim ? kFaint : kSoft;
 			const int ly = y + th - lh + (sub.empty() ? int(13 * s) : int(6 * s));
 			c.TextCentered(x + tw / 2, ly, TileName(i), 12 * s, lc);
@@ -485,7 +485,7 @@ namespace MB
 			if (sel) c.Frame(lx - int(2 * s), y - int(2 * s), lw + int(4 * s), rh + int(4 * s), std::max(2, int(2 * s)), m_focus == 0 ? kSel : kFaint);
 			const Rgb   ink = later ? kFaint : kText;
 			std::string sub = KindName(m.kind);
-			if (later) sub += Tr(" · only at a pickup place", " · nur am Abholort");
+			if (later) sub += m.pickup.empty() ? std::string(Tr(" · at the pick up location", " · am Abholort")) : std::string(Tr(" · pick up at ", " · Abholung in ")) + m.pickup;
 			else if (m.state == 1) sub += std::format(" · {} {}", Tr("stage", "Stufe"), m.stage);
 			{
 				float tf = 13 * s;
@@ -554,9 +554,7 @@ namespace MB
 			}
 			if (m.state == 3) {
 				y += int(6 * s);
-				const std::string note = m.pickup.empty() ?
-				    std::string(Tr("Cargo and passengers are loaded at a place where the game offers them (e.g. New Atlantis). Land or dock there, then you can accept.", "Fracht und Passagiere werden an einem Ort verladen, an dem das Spiel sie anbietet (z. B. New Atlantis). Lande oder docke dort an, dann kannst du annehmen.")) :
-				    std::string(Tr("Nearest pickup place: ", "Nächster Abholort: ")) + m.pickup + Tr(". Land or dock there, then you can accept.", ". Lande oder docke dort an, dann kannst du annehmen.");
+				const std::string note = Tr("Land or dock at the pick up location to accept this mission.", "Lande oder docke am Abholort an, um diese Mission anzunehmen.");
 				for (const auto& line : c.Wrap(note, 11 * s, iw, 6)) {
 					c.Text(ix, y, line, 11 * s, { 181, 188, 198 });
 					y += int(16 * s);
@@ -564,7 +562,7 @@ namespace MB
 			}
 			// the button
 			const int   bh = int(28 * s), by = py + ph - bh - int(10 * s);
-			std::string label = m.state == 0 ? Tr("Accept", "Annehmen") : m.state == 3 ? Tr("Accept only at a pickup place", "Annehmen nur am Abholort") : Tr("Accepted", "Angenommen");
+			std::string label = m.state == 0 ? Tr("Accept", "Annehmen") : m.state == 3 ? Tr("Accept at the pick up location", "Annehmen am Abholort") : Tr("Accepted", "Angenommen");
 			const int   bw = std::min(iw, c.TextWidth(label, 12 * s) + int(20 * s));
 			const bool  focus = m_focus == 1 && m.state == 0;
 			c.Fill(ix, by, bw, bh, focus ? kGreenDark : kButton);
@@ -595,7 +593,7 @@ namespace MB
 			if (sel) c.Frame(pad - int(2 * s), y - int(2 * s), W - 2 * pad + int(4 * s), rh + int(4 * s), std::max(2, int(2 * s)), kSel);
 			if (i == 0) {
 				c.Text(pad + int(14 * s), y + int(9 * s), Tr("Language", "Sprache"), 15 * s, kText);
-				c.Text(pad + int(14 * s), y + int(31 * s), Tr("Texts of the app (names come from the game)", "Texte der App (Namen kommen aus dem Spiel)"), 10 * s, kMuted);
+				c.Text(pad + int(14 * s), y + int(31 * s), Tr("Language of the mission board", "Sprache des Mission Boards"), 10 * s, kMuted);
 				// two choices at the right, the current one filled
 				int x = W - pad - int(14 * s);
 				for (int k = 1; k >= 0; --k) {

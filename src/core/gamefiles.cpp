@@ -83,14 +83,22 @@ namespace MB
 		// one STDT record's fields
 		void StarRecord(const std::uint8_t* d, std::size_t n, StarPos& s)
 		{
-			std::size_t pos = 0;
+			std::size_t pos = 0, big = 0;
 			while (pos + 6 <= n) {
 				const std::uint8_t* tag = d + pos;
-				const std::size_t   size = U16(d + pos + 4);
+				std::size_t         size = U16(d + pos + 4);
 				pos += 6;
+				if (Is(tag, "XXXX")) {
+					if (pos + 4 <= n) big = U32(d + pos);
+					pos += size;
+					continue;
+				}
+				if (big) size = big, big = 0;
 				if (pos + size > n) break;
 				const std::uint8_t* v = d + pos;
-				if (Is(tag, "ANAM") && size > 0) s.name.assign(reinterpret_cast<const char*>(v), strnlen(reinterpret_cast<const char*>(v), size));
+				if (s.tags.size() < 120) s.tags += std::string(reinterpret_cast<const char*>(tag), 4) + std::format(":{} ", size);
+				if (Is(tag, "EDID") && size > 0) s.edid.assign(reinterpret_cast<const char*>(v), strnlen(reinterpret_cast<const char*>(v), size));
+				else if (Is(tag, "ANAM") && size > 0) s.name.assign(reinterpret_cast<const char*>(v), strnlen(reinterpret_cast<const char*>(v), size));
 				else if (Is(tag, "BNAM") && size >= 12) std::memcpy(&s.x, v, 4), std::memcpy(&s.y, v + 4, 4), std::memcpy(&s.z, v + 8, 4);
 				pos += size;
 			}

@@ -1,6 +1,7 @@
-StarPhone Mission Board 0.2.5 (Prototyp): das Mission Board auf dem StarPhone Pro Max, selbst gezeichnet nach Entwurf v2.
+StarPhone Mission Board 0.2.6 (Prototyp): das Mission Board auf dem StarPhone Pro Max, selbst gezeichnet nach Entwurf v2.
 
-- Fracht-, Passagier- und Schmuggelmissionen nennen den nächsten Abholort: derselbe Planet, dann dasselbe System, sonst das nächste System nach den Sternpositionen aus Starfield.esm (mit Entfernung in LJ); das Ziel der Mission zählt nicht
+- Fracht-, Passagier- und Schmuggelmissionen haben einen Abholort ("Pick Up Location" über "Target Location"): der nächste passende Ort, derselbe Planet, dann dasselbe System, sonst das nächste System nach den Sternpositionen
+- Texte ohne Hinweis auf das Spiel; Orte werden jetzt aus der Formtabelle gelesen (0.2.5 fand keine)
 - Detailzeilen überlappen nicht mehr: die Spalte für die Bezeichnung richtet sich nach der längsten (z. B. "Your Passenger Space")
 - Status, Form-ID und Editor-ID sind ausgeblendet; einschalten unter Options > Show test info
 - Englisch als Standard; Deutsch im neuen Optionsmenü (Übersicht > Options, oder Einstellungen > App-Einstellungen), wird gespeichert

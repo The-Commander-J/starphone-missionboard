@@ -59,7 +59,7 @@ int main(int argc, char** argv)
 	sp.place = "Jemison";
 	sp.pickupNote = "Kein Abholort: Fracht und Passagiere gibt es nur dort, wo das Spiel sie verlädt (z. B. New Atlantis).";
 	for (auto& m : sp.missions)
-		if (m.kind == "cargo" || m.kind == "passenger") m.state = 3, m.pickup = "Akila City (Akila, Cheyenne, 4.2 LY)";
+		if (m.kind == "cargo" || m.kind == "passenger") m.state = 3, m.pickup = "Akila City", m.details.insert(m.details.begin(), { "Pick Up Location", "Akila City" });
 	Board h;
 	h.Key(4, a), h.Key(4, a);
 	Save(h.Draw(sp, 636, 566), sp.place == "" ? "" : dir + "/5-start-all.png");

@@ -29,8 +29,9 @@ namespace MB
 	// the stars (STDT records): form ID (lower 24 bits) -> name (ANAM) and position in parsecs (BNAM)
 	struct StarPos
 	{
-		std::string name;
+		std::string name, edid;  // ANAM, EDID
 		float       x = 0, y = 0, z = 0;
+		std::string tags;        // the record's fields (for the log)
 	};
 	bool ReadStars(const std::string& a_esm, std::map<std::uint32_t, StarPos>& a_out, std::string& a_log);
 
