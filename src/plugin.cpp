@@ -53,7 +53,7 @@
 
 namespace
 {
-	constexpr const char* kVersion = "0.2.3";
+	constexpr const char* kVersion = "0.2.4";
 	constexpr const char* kAppId = "missionboard";
 	constexpr const char* kIniPath = "Data\\SFSE\\Plugins\\StarPhoneMissionBoard.ini";
 	constexpr const char* kPhoneIni = "Data\\SFSE\\Plugins\\PhoneTest.ini";
@@ -642,6 +642,85 @@ namespace
 	std::string g_placeName;
 
 	std::string g_shipPlace;  // where the ship is, while the player is inside it
+	std::string g_placeSystem;  // the star system of the player's place (or the ship's)
+
+	// the star system a location lies in ("" = none found)
+	std::string SystemOf(RE::BGSLocation* a_loc)
+	{
+		for (int depth = 0; a_loc && depth < 10; ++depth) {
+			for (auto* kw : a_loc->keywords) {
+				const char* e = kw ? kw->GetFormEditorID() : nullptr;
+				if (e && Lower(e) == "loctypestarsystem") {
+					const char* n = a_loc->GetFullName();
+					return n ? n : "";
+				}
+			}
+			a_loc = a_loc->parentLocation.get();
+		}
+		return "";
+	}
+
+	// every place that has a pickup keyword: keyword (lower case) -> (name, system); read once from the game's locations
+	std::map<std::string, std::vector<std::pair<std::string, std::string>>> g_pickupPlaces;
+	bool g_pickupRead = false;
+
+	void ReadPickupPlaces()
+	{
+		if (g_pickupRead) return;
+		g_pickupRead = true;
+		std::set<std::string> wanted;
+		for (const auto& [w, kw] : g_config.pickup) wanted.insert(kw);
+		int seen = 0;
+		auto scan = [&]() {
+			auto* dh = RE::TESDataHandler::GetSingleton();
+			if (!dh) return;
+			auto& arr = dh->formArrays[std::to_underlying(RE::FormType::kLCTN)].formArray;
+			for (auto& fp : arr) {
+				auto* loc = static_cast<RE::BGSLocation*>(fp.get());
+				if (!loc) continue;
+				++seen;
+				const char* n = loc->GetFullName();
+				if (!n || !*n) continue;
+				for (auto* kw : loc->keywords) {
+					const char* e = kw ? kw->GetFormEditorID() : nullptr;
+					if (!e) continue;
+					const auto k = Lower(e);
+					if (!wanted.count(k)) continue;
+					auto& v = g_pickupPlaces[k];
+					std::pair<std::string, std::string> p{ n, SystemOf(loc) };
+					if (std::find(v.begin(), v.end(), p) == v.end()) v.push_back(std::move(p));
+				}
+			}
+		};
+		Guard("pickup places", scan);
+		REX::INFO("pickup places: {} locations read", seen);
+		for (const auto& [k, v] : g_pickupPlaces) {
+			std::string list;
+			for (const auto& [n, sys] : v) list += std::format("{}{} ({})", list.empty() ? "" : ", ", n, sys);
+			REX::INFO("  {}: {}", k, list);
+		}
+	}
+
+	// where a mission can be taken: places in the player's system first, the mission's own target left out
+	std::string PickupList(const std::string& a_kw, const std::vector<std::pair<std::string, std::string>>& a_details)
+	{
+		ReadPickupPlaces();
+		auto it = g_pickupPlaces.find(a_kw);
+		if (it == g_pickupPlaces.end()) return "";
+		auto v = it->second;
+		std::erase_if(v, [&](const auto& p) { return std::any_of(a_details.begin(), a_details.end(), [&](const auto& d) { return d.second == p.first; }); });
+		std::stable_sort(v.begin(), v.end(), [&](const auto& a, const auto& b) {
+			const bool ah = !g_placeSystem.empty() && a.second == g_placeSystem, bh = !g_placeSystem.empty() && b.second == g_placeSystem;
+			if (ah != bh) return ah;
+			return std::tie(a.second, a.first) < std::tie(b.second, b.first);
+		});
+		std::string out;
+		const std::size_t shown = std::min<std::size_t>(v.size(), 6);
+		for (std::size_t i = 0; i < shown; ++i)
+			out += std::format("{}{}{}", i ? ", " : "", v[i].first, v[i].second.empty() ? "" : " (" + v[i].second + ")");
+		if (v.size() > shown) out += std::format(MB::German() ? " und {} weitere" : " and {} more", v.size() - shown);
+		return out;
+	}
 
 	void ReadPlace()
 	{
@@ -649,6 +728,7 @@ namespace
 		g_placeName.clear();
 		g_placeKeywords.clear();
 		g_shipPlace.clear();
+		g_placeSystem.clear();
 		std::string chain;
 		// the keywords of a location and its parents; the name of the first one
 		auto add = [&](RE::BGSLocation* loc, std::string& a_name) {
@@ -663,6 +743,7 @@ namespace
 					g_placeKeywords.insert(Lower(e));
 				}
 				chain += "]";
+				if (g_placeSystem.empty() && g_placeKeywords.count("loctypestarsystem") && n) g_placeSystem = n;
 				loc = loc->parentLocation.get();
 			}
 		};
@@ -1135,6 +1216,7 @@ namespace
 			}
 			m.description = GameText(q);
 			if (m.description.empty()) m.description = ShortText(m.kind);
+			if (st == 3) m.pickup = PickupList(PickupKeyword(q), m.details);
 			d.missions.push_back(std::move(m));
 		}
 		return d;

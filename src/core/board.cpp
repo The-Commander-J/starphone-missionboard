@@ -529,7 +529,7 @@ namespace MB
 			if (!m.description.empty()) {
 				// as many lines as fit above the rows and the button; paragraphs of the game's text kept
 				const int rows = int(labels.size());
-				const int below = rows * int(20 * s) + (m.state == 3 ? 6 * int(16 * s) : 0) + int(28 * s) + int(10 * s) + int(16 * s);
+				const int below = rows * int(20 * s) + (m.state == 3 ? 7 * int(16 * s) : 0) + int(28 * s) + int(10 * s) + int(16 * s);
 				int       left = std::max(1, (py + ph - below - y) / int(17 * s));
 				std::vector<std::string> paras;
 				for (auto& para : Split(m.description, '\n'))
@@ -553,7 +553,10 @@ namespace MB
 			}
 			if (m.state == 3) {
 				y += int(6 * s);
-				for (const auto& line : c.Wrap(Tr("Cargo and passengers are loaded at a place where the game offers them (e.g. New Atlantis). Land or dock there, then you can accept.", "Fracht und Passagiere werden an einem Ort verladen, an dem das Spiel sie anbietet (z. B. New Atlantis). Lande oder docke dort an, dann kannst du annehmen."), 11 * s, iw, 5)) {
+				const std::string note = m.pickup.empty() ?
+				    std::string(Tr("Cargo and passengers are loaded at a place where the game offers them (e.g. New Atlantis). Land or dock there, then you can accept.", "Fracht und Passagiere werden an einem Ort verladen, an dem das Spiel sie anbietet (z. B. New Atlantis). Lande oder docke dort an, dann kannst du annehmen.")) :
+				    std::string(Tr("Pickup places: ", "Abholorte: ")) + m.pickup + Tr(". Land or dock there, then you can accept.", ". Lande oder docke dort an, dann kannst du annehmen.");
+				for (const auto& line : c.Wrap(note, 11 * s, iw, 6)) {
 					c.Text(ix, y, line, 11 * s, { 181, 188, 198 });
 					y += int(16 * s);
 				}
