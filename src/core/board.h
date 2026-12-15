@@ -21,7 +21,7 @@ namespace MB
 		int         stage = 0;
 		std::string description;  // a short text under the title
 		std::vector<std::pair<std::string, std::string>> details;  // label, value: shown first in the panel
-		std::string pickup;  // state 3: places where the game loads it ("Gagarin Landing (Alpha Centauri), ...")
+		std::string pickup;  // state 3: the nearest place where the game loads it ("Akila City (Akila, Cheyenne, 4.2 LY)")
 	};
 
 	struct BoardData

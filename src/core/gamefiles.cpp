@@ -80,6 +80,51 @@ namespace MB
 			}
 		}
 
+		// one STDT record's fields
+		void StarRecord(const std::uint8_t* d, std::size_t n, StarPos& s)
+		{
+			std::size_t pos = 0;
+			while (pos + 6 <= n) {
+				const std::uint8_t* tag = d + pos;
+				const std::size_t   size = U16(d + pos + 4);
+				pos += 6;
+				if (pos + size > n) break;
+				const std::uint8_t* v = d + pos;
+				if (Is(tag, "ANAM") && size > 0) s.name.assign(reinterpret_cast<const char*>(v), strnlen(reinterpret_cast<const char*>(v), size));
+				else if (Is(tag, "BNAM") && size >= 12) std::memcpy(&s.x, v, 4), std::memcpy(&s.y, v + 4, 4), std::memcpy(&s.z, v + 8, 4);
+				pos += size;
+			}
+		}
+
+		void StarRecords(const std::uint8_t* d, std::size_t n, std::map<std::uint32_t, StarPos>& a_out)
+		{
+			std::size_t pos = 0;
+			while (pos + 24 <= n) {
+				const std::uint8_t* h = d + pos;
+				const std::size_t   size = U32(h + 4);
+				if (Is(h, "GRUP")) {
+					if (size < 24 || pos + size > n) break;
+					StarRecords(h + 24, size - 24, a_out);
+					pos += size;
+					continue;
+				}
+				const std::uint32_t flags = U32(h + 8), id = U32(h + 12);
+				if (pos + 24 + size > n) break;
+				if (Is(h, "STDT")) {
+					const std::uint8_t*       data = h + 24;
+					std::size_t               len = size;
+					std::vector<std::uint8_t> plain;
+					bool                      ok = true;
+					if (flags & 0x00040000) {
+						ok = size >= 4 && Inflate(data + 4, size - 4, U32(data), plain);
+						data = plain.data(), len = plain.size();
+					}
+					if (ok) StarRecord(data, len, a_out[id & 0x00FFFFFF]);
+				}
+				pos += 24 + size;
+			}
+		}
+
 		// records (and groups) in a block of a group
 		void Records(const std::uint8_t* d, std::size_t n, const std::set<std::uint32_t>& a_ids, std::map<std::uint32_t, QuestTextIds>& a_out, int& a_bad)
 		{
@@ -245,5 +290,37 @@ namespace MB
 		for (const auto& t : m_tables)
 			if (auto it = t.find(a_id); it != t.end()) return it->second;
 		return {};
+	}
+}
+
+namespace MB
+{
+	bool ReadStars(const std::string& a_esm, std::map<std::uint32_t, StarPos>& a_out, std::string& a_log)
+	{
+		std::ifstream f(PathFromUtf8(a_esm), std::ios::binary);
+		if (!f) {
+			a_log += std::format("{}: cannot open\n", a_esm);
+			return false;
+		}
+		f.seekg(0, std::ios::end);
+		const std::uint64_t       end = static_cast<std::uint64_t>(f.tellg());
+		std::vector<std::uint8_t> h;
+		if (!ReadAt(f, 0, 24, h) || !Is(h.data(), "TES4")) return false;
+		std::uint64_t pos = 24 + U32(h.data() + 4);
+		while (pos + 24 <= end) {
+			if (!ReadAt(f, pos, 24, h) || !Is(h.data(), "GRUP")) break;
+			const std::uint64_t size = U32(h.data() + 4);
+			if (size < 24) break;
+			if (Is(h.data() + 8, "STDT")) {
+				std::vector<std::uint8_t> g;
+				if (!ReadAt(f, pos + 24, std::size_t(size - 24), g)) break;
+				StarRecords(g.data(), g.size(), a_out);
+				a_log += std::format("{}: {} stars\n", a_esm, a_out.size());
+				return true;
+			}
+			pos += size;
+		}
+		a_log += std::format("{}: no STDT group\n", a_esm);
+		return false;
 	}
 }

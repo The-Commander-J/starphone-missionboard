@@ -26,6 +26,14 @@ namespace MB
 	// reads the QUST records with the given form IDs (lower 24 bits) from a plugin; a_log gets what happened
 	bool ReadQuestTexts(const std::string& a_esm, const std::set<std::uint32_t>& a_ids, std::map<std::uint32_t, QuestTextIds>& a_out, std::string& a_log);
 
+	// the stars (STDT records): form ID (lower 24 bits) -> name (ANAM) and position in parsecs (BNAM)
+	struct StarPos
+	{
+		std::string name;
+		float       x = 0, y = 0, z = 0;
+	};
+	bool ReadStars(const std::string& a_esm, std::map<std::uint32_t, StarPos>& a_out, std::string& a_log);
+
 	class StringTables
 	{
 	public:

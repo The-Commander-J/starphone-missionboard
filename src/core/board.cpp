@@ -37,7 +37,8 @@ namespace MB
 		{
 			static const char* en[5] = { "COMBAT", "TRANSPORT", "EXPLORATION", "COVERT", "OTHER" };
 			static const char* de[5] = { "KAMPF", "TRANSPORT", "ERKUNDUNG", "VERDECKT", "SONSTIGE" };
-			return (g_german ? de : en)[std::clamp(i, 0, 4)];
+			const int k = i < 0 ? 0 : i > 4 ? 4 : i;
+			return (g_german ? de : en)[k];
 		}
 
 		std::string Upper(std::string a_s)
@@ -555,7 +556,7 @@ namespace MB
 				y += int(6 * s);
 				const std::string note = m.pickup.empty() ?
 				    std::string(Tr("Cargo and passengers are loaded at a place where the game offers them (e.g. New Atlantis). Land or dock there, then you can accept.", "Fracht und Passagiere werden an einem Ort verladen, an dem das Spiel sie anbietet (z. B. New Atlantis). Lande oder docke dort an, dann kannst du annehmen.")) :
-				    std::string(Tr("Pickup places: ", "Abholorte: ")) + m.pickup + Tr(". Land or dock there, then you can accept.", ". Lande oder docke dort an, dann kannst du annehmen.");
+				    std::string(Tr("Nearest pickup place: ", "Nächster Abholort: ")) + m.pickup + Tr(". Land or dock there, then you can accept.", ". Lande oder docke dort an, dann kannst du annehmen.");
 				for (const auto& line : c.Wrap(note, 11 * s, iw, 6)) {
 					c.Text(ix, y, line, 11 * s, { 181, 188, 198 });
 					y += int(16 * s);

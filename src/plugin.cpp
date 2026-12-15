@@ -44,6 +44,8 @@
 #include <fstream>
 #include <functional>
 #include <map>
+#include <array>
+#include <cmath>
 #include <mutex>
 #include <set>
 #include <sstream>
@@ -53,7 +55,7 @@
 
 namespace
 {
-	constexpr const char* kVersion = "0.2.4";
+	constexpr const char* kVersion = "0.2.5";
 	constexpr const char* kAppId = "missionboard";
 	constexpr const char* kIniPath = "Data\\SFSE\\Plugins\\StarPhoneMissionBoard.ini";
 	constexpr const char* kPhoneIni = "Data\\SFSE\\Plugins\\PhoneTest.ini";
@@ -644,13 +646,17 @@ namespace
 	std::string g_shipPlace;  // where the ship is, while the player is inside it
 	std::string g_placeSystem;  // the star system of the player's place (or the ship's)
 
-	// the star system a location lies in ("" = none found)
-	std::string SystemOf(RE::BGSLocation* a_loc)
+	std::string FormName(std::uint32_t a_id);
+
+	std::string g_placePlanet;  // the planet of the player's place (or the ship's)
+
+	// the first parent of a location (itself included) with the given type keyword (lower case): its name
+	std::string ParentOf(RE::BGSLocation* a_loc, const char* a_type)
 	{
 		for (int depth = 0; a_loc && depth < 10; ++depth) {
 			for (auto* kw : a_loc->keywords) {
 				const char* e = kw ? kw->GetFormEditorID() : nullptr;
-				if (e && Lower(e) == "loctypestarsystem") {
+				if (e && Lower(e) == a_type) {
 					const char* n = a_loc->GetFullName();
 					return n ? n : "";
 				}
@@ -660,8 +666,14 @@ namespace
 		return "";
 	}
 
-	// every place that has a pickup keyword: keyword (lower case) -> (name, system); read once from the game's locations
-	std::map<std::string, std::vector<std::pair<std::string, std::string>>> g_pickupPlaces;
+	struct PickupPlace
+	{
+		std::string name, system, planet;
+	};
+	// every place that has a pickup keyword: keyword (lower case) -> places; read once from the game's locations
+	std::map<std::string, std::vector<PickupPlace>> g_pickupPlaces;
+	// star system name -> position in parsecs (Starfield.esm, STDT)
+	std::map<std::string, std::array<float, 3>> g_starPos;
 	bool g_pickupRead = false;
 
 	void ReadPickupPlaces()
@@ -687,38 +699,62 @@ namespace
 					const auto k = Lower(e);
 					if (!wanted.count(k)) continue;
 					auto& v = g_pickupPlaces[k];
-					std::pair<std::string, std::string> p{ n, SystemOf(loc) };
-					if (std::find(v.begin(), v.end(), p) == v.end()) v.push_back(std::move(p));
+					if (std::none_of(v.begin(), v.end(), [&](const PickupPlace& p) { return p.name == n; }))
+						v.push_back({ n, ParentOf(loc, "loctypestarsystem"), ParentOf(loc, "loctypeplanet") });
 				}
 			}
 		};
 		Guard("pickup places", scan);
-		REX::INFO("pickup places: {} locations read", seen);
+		// the stars' positions: by the name in the game (the form's full name) and by the record's own name
+		std::map<std::uint32_t, MB::StarPos> stars;
+		std::string                          log;
+		MB::ReadStars("Data\\Starfield.esm", stars, log);
+		for (const auto& [id, st] : stars) {
+			const std::array<float, 3> p{ st.x, st.y, st.z };
+			if (!st.name.empty()) g_starPos.emplace(st.name, p);
+			if (auto n = FormName(id); !n.empty()) g_starPos[n] = p;
+		}
+		while (!log.empty() && log.back() == '\n') log.pop_back();
+		REX::INFO("pickup places: {} locations read; {}; {} star names with positions", seen, log, g_starPos.size());
 		for (const auto& [k, v] : g_pickupPlaces) {
 			std::string list;
-			for (const auto& [n, sys] : v) list += std::format("{}{} ({})", list.empty() ? "" : ", ", n, sys);
+			for (const auto& p : v) list += std::format("{}{} ({}, {}{})", list.empty() ? "" : ", ", p.name, p.planet, p.system, g_starPos.count(p.system) ? "" : ", no position");
 			REX::INFO("  {}: {}", k, list);
 		}
 	}
 
-	// where a mission can be taken: places in the player's system first, the mission's own target left out
+	// the nearest place where a mission can be taken (the mission's own target left out): the player's planet first,
+	// then the player's system, then the nearest system by the stars' positions
 	std::string PickupList(const std::string& a_kw, const std::vector<std::pair<std::string, std::string>>& a_details)
 	{
 		ReadPickupPlaces();
 		auto it = g_pickupPlaces.find(a_kw);
 		if (it == g_pickupPlaces.end()) return "";
-		auto v = it->second;
-		std::erase_if(v, [&](const auto& p) { return std::any_of(a_details.begin(), a_details.end(), [&](const auto& d) { return d.second == p.first; }); });
-		std::stable_sort(v.begin(), v.end(), [&](const auto& a, const auto& b) {
-			const bool ah = !g_placeSystem.empty() && a.second == g_placeSystem, bh = !g_placeSystem.empty() && b.second == g_placeSystem;
-			if (ah != bh) return ah;
-			return std::tie(a.second, a.first) < std::tie(b.second, b.first);
-		});
-		std::string out;
-		const std::size_t shown = std::min<std::size_t>(v.size(), 6);
-		for (std::size_t i = 0; i < shown; ++i)
-			out += std::format("{}{}{}", i ? ", " : "", v[i].first, v[i].second.empty() ? "" : " (" + v[i].second + ")");
-		if (v.size() > shown) out += (MB::German() ? " und " : " and ") + std::to_string(v.size() - shown) + (MB::German() ? " weitere" : " more");
+		const auto here = g_starPos.find(g_placeSystem);
+		const PickupPlace* best = nullptr;
+		double             bestD = 1e30;
+		for (const auto& p : it->second) {
+			if (std::any_of(a_details.begin(), a_details.end(), [&](const auto& d) { return d.second == p.name; })) continue;
+			double d;
+			if (!g_placeSystem.empty() && p.system == g_placeSystem) d = !g_placePlanet.empty() && p.planet == g_placePlanet ? 0.0 : 0.5;
+			else {
+				const auto there = g_starPos.find(p.system);
+				if (here == g_starPos.end() || there == g_starPos.end()) d = 1e20;
+				else {
+					const double dx = here->second[0] - there->second[0], dy = here->second[1] - there->second[1], dz = here->second[2] - there->second[2];
+					d = 1.0 + std::sqrt(dx * dx + dy * dy + dz * dz);
+				}
+			}
+			if (d < bestD) bestD = d, best = &p;
+		}
+		if (!best) return "";
+		std::string out = best->name;
+		std::string where = best->planet == best->name ? "" : best->planet;
+		if (best->system != g_placeSystem && !best->system.empty()) {
+			where += (where.empty() ? "" : ", ") + best->system;
+			if (bestD < 1e19) where += std::format(", {:.1f} {}", (bestD - 1.0) * 3.26156, MB::German() ? "LJ" : "LY");
+		}
+		if (!where.empty()) out += " (" + where + ")";
 		return out;
 	}
 
@@ -729,6 +765,7 @@ namespace
 		g_placeKeywords.clear();
 		g_shipPlace.clear();
 		g_placeSystem.clear();
+		g_placePlanet.clear();
 		std::string chain;
 		// the keywords of a location and its parents; the name of the first one
 		auto add = [&](RE::BGSLocation* loc, std::string& a_name) {
@@ -744,6 +781,7 @@ namespace
 				}
 				chain += "]";
 				if (g_placeSystem.empty() && g_placeKeywords.count("loctypestarsystem") && n) g_placeSystem = n;
+				if (g_placePlanet.empty() && g_placeKeywords.count("loctypeplanet") && n) g_placePlanet = n;
 				loc = loc->parentLocation.get();
 			}
 		};
