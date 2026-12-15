@@ -55,7 +55,7 @@
 
 namespace
 {
-	constexpr const char* kVersion = "0.2.6";
+	constexpr const char* kVersion = "0.2.7";
 	constexpr const char* kAppId = "missionboard";
 	constexpr const char* kIniPath = "Data\\SFSE\\Plugins\\StarPhoneMissionBoard.ini";
 	constexpr const char* kPhoneIni = "Data\\SFSE\\Plugins\\PhoneTest.ini";
@@ -1160,6 +1160,61 @@ namespace
 		}).detach();
 	}
 
+	// a value of the player's ship (actor value by editor ID); -1 if there is no ship or no such value
+	float ShipValue(const char* a_av)
+	{
+		float v = -1;
+		auto  get = [&]() {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            RE::TESObjectREFR* ship = player ? player->GetSpaceship() : nullptr;
+            auto* av = RE::TESForm::LookupByEditorID<RE::ActorValueInfo>(a_av);
+            if (ship && av) v = ship->GetActorValue(*av);
+		};
+		Guard("ship value", get);
+		return v;
+	}
+
+	// once: the ship's values for passengers, crew and cargo to the log (to find what the game's board shows)
+	void LogShipValues()
+	{
+		static bool done = false;
+		if (done) return;
+		std::vector<RE::ActorValueInfo*> avs;
+		if (auto* map = *reinterpret_cast<std::uint8_t**>(kAllForms.address())) {
+			auto* lock = reinterpret_cast<RE::BSReadWriteLock*>(map + 0x30);
+			lock->LockRead();
+			const auto* entries = *reinterpret_cast<const std::uint8_t* const*>(map + 0x10);
+			const auto  capacity = std::min<std::uint64_t>(*reinterpret_cast<const std::uint64_t*>(map + 0x18), 1ull << 26);
+			auto        walk = [&]() {
+                for (std::uint64_t i = 0; entries && i < capacity; ++i) {
+                    const auto* e = entries + i * 0x18;
+                    if (*reinterpret_cast<const std::int32_t*>(e + 0x10) == -1) continue;
+                    auto* form = *reinterpret_cast<RE::TESForm* const*>(e + 8);
+                    if (!form || *reinterpret_cast<const std::uint32_t*>(e) != form->GetFormID()) continue;
+                    if (form->GetFormType() == RE::FormType::kAVIF) avs.push_back(static_cast<RE::ActorValueInfo*>(form));
+                }
+			};
+			Guard("form table (actor values)", walk);
+			lock->UnlockRead();
+		}
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		RE::TESObjectREFR* ship = player ? player->GetSpaceship() : nullptr;
+		if (!ship) return;
+		done = true;
+		std::string out;
+		auto        read = [&]() {
+            for (auto* av : avs) {
+                const char* e = av->GetFormEditorID();
+                if (!e) continue;
+                const auto l = Lower(e);
+                if (l.find("passenger") == std::string::npos && l.find("crew") == std::string::npos && l.find("cargo") == std::string::npos) continue;
+                out += std::format(" {}={}", e, ship->GetActorValue(*av));
+            }
+		};
+		Guard("ship values", read);
+		REX::INFO("ship {:08X} values ({} actor values):{}", ship->GetFormID(), avs.size(), out);
+	}
+
 	// <Alias=X> / <Alias.ShortName=X> with what fills alias X, <Global=X> with the value of global X
 	std::string FillTags(const Quest& q, std::string s)
 	{
@@ -1183,6 +1238,11 @@ namespace
                     if (auto* g = RE::TESForm::LookupByEditorID<RE::TESGlobal>(name)) v = g->GetValue();
 				};
 				Guard("global", get);
+				// the game's board sets the passenger space only when its terminal is opened: the ship's own value
+				if (name.ends_with("PlayerPassengerSpaceTotal")) {
+					LogShipValues();
+					if (const float sv = ShipValue("SpaceshipPassengerSlots"); sv >= 0) v = sv;
+				}
 				if (v >= 0) {
 					value = Credits(v);
 					value.resize(value.size() - 3);  // the number without " cr"
@@ -1308,6 +1368,11 @@ namespace
 			}
 			m.description = GameText(q);
 			if (m.description.empty()) m.description = ShortText(m.kind);
+			if (st == 0 && !PickupKeyword(q).empty()) {
+				// at a pick up location: this place is it
+				const std::string here = !g_shipPlace.empty() ? g_shipPlace : g_placeName;
+				if (!here.empty()) m.details.insert(m.details.begin(), { MB::Tr("Pick Up Location", "Abholort"), here });
+			}
 			if (st == 3) {
 				m.pickup = PickupList(PickupKeyword(q), m.details);
 				if (!m.pickup.empty()) m.details.insert(m.details.begin(), { MB::Tr("Pick Up Location", "Abholort"), m.pickup });
