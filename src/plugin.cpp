@@ -718,7 +718,7 @@ namespace
 		const std::size_t shown = std::min<std::size_t>(v.size(), 6);
 		for (std::size_t i = 0; i < shown; ++i)
 			out += std::format("{}{}{}", i ? ", " : "", v[i].first, v[i].second.empty() ? "" : " (" + v[i].second + ")");
-		if (v.size() > shown) out += std::format(MB::German() ? " und {} weitere" : " and {} more", v.size() - shown);
+		if (v.size() > shown) out += (MB::German() ? " und " : " and ") + std::to_string(v.size() - shown) + (MB::German() ? " weitere" : " more");
 		return out;
 	}
 
