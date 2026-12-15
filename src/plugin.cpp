@@ -1182,7 +1182,7 @@ namespace
             auto* player = RE::PlayerCharacter::GetSingleton();
             RE::TESObjectREFR* ship = player ? player->GetSpaceship() : nullptr;
             if (!ship) return;
-            auto list = ship->inventoryList.Lock();
+            auto list = ship->inventoryList.LockRead();
             if (*list) v = (*list)->cachedWeight;
 		};
 		Guard("ship cargo", get);
