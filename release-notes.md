@@ -1,6 +1,7 @@
-StarPhone Mission Board 0.2.8 (Prototyp): das Mission Board auf dem StarPhone Pro Max, selbst gezeichnet nach Entwurf v2.
+StarPhone Mission Board 0.2.9 (Prototyp): das Mission Board auf dem StarPhone Pro Max, selbst gezeichnet nach Entwurf v2.
 
 - Fracht-, Passagier- und Schmuggelmissionen haben einen Abholort ("Pick Up Location" über "Target Location"): der nächste passende Ort, derselbe Planet, dann dasselbe System, sonst das nächste System nach den Sternpositionen
+- "Your Cargo Space" vom Schiff (Ladung und CarryWeight), bei jeder Frachtmission gleich; vorher nur richtig bei Missionen, die ein Terminal schon gezeigt hatte
 - Scanlines im Hintergrund wie auf dem StarPhone (jede vierte Bildschirmzeile, unter der Statusleiste versetzt)
 - "Pick Up Location" auch, wenn man schon am Abholort ist (dann dieser Ort)
 - "Your Passenger Space": die Gesamtzahl kommt vom Schiff (SpaceshipPassengerSlots), nicht mehr aus einem Wert, den nur das Terminal setzt

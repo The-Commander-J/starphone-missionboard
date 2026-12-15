@@ -55,7 +55,7 @@
 
 namespace
 {
-	constexpr const char* kVersion = "0.2.8";
+	constexpr const char* kVersion = "0.2.9";
 	constexpr const char* kAppId = "missionboard";
 	constexpr const char* kIniPath = "Data\\SFSE\\Plugins\\StarPhoneMissionBoard.ini";
 	constexpr const char* kPhoneIni = "Data\\SFSE\\Plugins\\PhoneTest.ini";
@@ -1174,6 +1174,21 @@ namespace
 		return v;
 	}
 
+	// the weight of the ship's cargo: the inventory list's cached weight (-1 if unknown)
+	float ShipCargoWeight()
+	{
+		float v = -1;
+		auto  get = [&]() {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            RE::TESObjectREFR* ship = player ? player->GetSpaceship() : nullptr;
+            if (!ship) return;
+            auto list = ship->inventoryList.Lock();
+            if (*list) v = (*list)->cachedWeight;
+		};
+		Guard("ship cargo", get);
+		return v;
+	}
+
 	// once: the ship's values for passengers, crew and cargo to the log (to find what the game's board shows)
 	void LogShipValues()
 	{
@@ -1207,12 +1222,12 @@ namespace
                 const char* e = av->GetFormEditorID();
                 if (!e) continue;
                 const auto l = Lower(e);
-                if (l.find("passenger") == std::string::npos && l.find("crew") == std::string::npos && l.find("cargo") == std::string::npos) continue;
+                if (l.find("passenger") == std::string::npos && l.find("crew") == std::string::npos && l.find("cargo") == std::string::npos && l.find("weight") == std::string::npos) continue;
                 out += std::format(" {}={}", e, ship->GetActorValue(*av));
             }
 		};
 		Guard("ship values", read);
-		REX::INFO("ship {:08X} values ({} actor values):{}", ship->GetFormID(), avs.size(), out);
+		REX::INFO("ship {:08X} values ({} actor values):{} | inventory weight {}", ship->GetFormID(), avs.size(), out, ShipCargoWeight());
 	}
 
 	// <Alias=X> / <Alias.ShortName=X> with what fills alias X, <Global=X> with the value of global X
@@ -1239,6 +1254,15 @@ namespace
 				};
 				Guard("global", get);
 				// the game's board sets the passenger space only when its terminal is opened: the ship's own value
+				// the same for the cargo space: each kind of cargo mission has globals of its own, set only for the
+				// missions the terminal showed
+				if (name.find("CargoSpaceTotal") != std::string::npos) {
+					LogShipValues();
+					if (const float sv = ShipValue("CarryWeight"); sv > 0) v = sv;
+				} else if (name.find("CargoSpaceCurrent") != std::string::npos) {
+					LogShipValues();
+					if (const float sv = ShipCargoWeight(); sv >= 0) v = sv;
+				}
 				if (name.ends_with("PlayerPassengerSpaceTotal")) {
 					LogShipValues();
 					if (const float sv = ShipValue("SpaceshipPassengerSlots"); sv >= 0) v = sv;
