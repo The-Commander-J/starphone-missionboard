@@ -9,8 +9,10 @@
 #	include <stb/stb_image_write.h>
 #endif
 
+#include <chrono>
 #include <cstdio>
 #include <string>
+#include <thread>
 
 using namespace MB;
 
@@ -18,6 +20,17 @@ static void Save(const Image& a_im, const std::string& a_path)
 {
 	stbi_write_png(a_path.c_str(), a_im.w, a_im.h, 4, a_im.rgba.data(), a_im.w * 4);
 	std::printf("%s\n", a_path.c_str());
+}
+
+// the picture once the animation is over
+static void Shot(Board& b, const BoardData& d, int w, int h, const std::string& a_path)
+{
+	Image im = b.Draw(d, w, h);
+	while (b.Animating()) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(40));
+		im = b.Draw(d, w, h);
+	}
+	Save(im, a_path);
 }
 
 int main(int argc, char** argv)
@@ -47,13 +60,13 @@ int main(int argc, char** argv)
 	d.missions[0].description = "Tracker's Alliance Contract\nOutlaw activity is at an all time high. We got a lead on a particularly notorious group last seen at the Abandoned Mine on Hyla II in the Hyla system. Take them out before they cause more trouble for the settlers around the area.";
 	Board b;
 	Action a;
-	Save(b.Draw(d, 636, 566), dir + "/1-start.png");
+	Shot(b, d, 636, 566, dir + "/1-start.png");
 	b.Key(4, a), b.Key(5, a);  // Kampf
-	Save(b.Draw(d, 636, 566), dir + "/2-kampf.png");
+	Shot(b, d, 636, 566, dir + "/2-kampf.png");
 	b.Key(4, a), b.Key(2, a);
-	Save(b.Draw(d, 636, 566), dir + "/3-kampf-filter.png");
+	Shot(b, d, 636, 566, dir + "/3-kampf-filter.png");
 	b.Key(3, a), b.Key(5, a);
-	Save(b.Draw(d, 636, 566), dir + "/4-annehmen.png");
+	Shot(b, d, 636, 566, dir + "/4-annehmen.png");
 	// in space: no pickup place
 	BoardData sp = d;
 	sp.place = "Jemison";
@@ -62,19 +75,50 @@ int main(int argc, char** argv)
 		if (m.kind == "cargo" || m.kind == "passenger") m.state = 3, m.pickup = "Akila City", m.details.insert(m.details.begin(), { "Pick Up Location", "Akila City" });
 	Board h;
 	h.Key(4, a), h.Key(4, a);
-	Save(h.Draw(sp, 636, 566), sp.place == "" ? "" : dir + "/5-start-all.png");
+	Shot(h, sp, 636, 566, sp.place == "" ? "" : dir + "/5-start-all.png");
 	h.Key(5, a), h.Key(2, a);
-	Save(h.Draw(sp, 636, 566), dir + "/6-transport-all.png");
+	Shot(h, sp, 636, 566, dir + "/6-transport-all.png");
 	h.Key(2, a);
-	Save(h.Draw(sp, 636, 566), dir + "/11-abholorte.png");
+	Shot(h, sp, 636, 566, dir + "/11-abholorte.png");
 	Board acc;
 	acc.Key(2, a), acc.Key(4, a), acc.Key(4, a), acc.Key(5, a);
-	Save(acc.Draw(d, 636, 566), dir + "/7-angenommen.png");
-	Save(Board().Draw(d, 1332, 620), dir + "/8-quer.png");
+	Shot(acc, d, 636, 566, dir + "/7-angenommen.png");
+	{ Board q; Shot(q, d, 1332, 620, dir + "/8-quer.png"); }
 	Board o;
 	o.Options();
-	Save(o.Draw(d, 636, 566), dir + "/9-options.png");
+	Shot(o, d, 636, 566, dir + "/9-options.png");
 	SetGerman(true);
-	Save(Board().Draw(d, 636, 566), dir + "/10-start-de.png");
+	{ Board g; Shot(g, d, 636, 566, dir + "/10-start-de.png"); }
+	// factions: UC, Freestar, Ryujin, Crimson Fleet, Trackers Alliance and missions without one
+	BoardData fd = d;
+	fd.time = "18:46 UTC";
+	const int fac[] = { 1, 2, 1, 0, 0, 0, 0, 0, 3, 4, 5 };
+	for (std::size_t i = 0; i < fd.missions.size() && i < 11; ++i) fd.missions[i].faction = fac[i];
+	{
+		Mission m;
+		m.id = 0x0012340C, m.title = "Elite-Kopfgeld: Varuun-Jäger", m.kind = "shipbounty", m.edid = "SFBGS003_MB_EliteBountySpace01_TA";
+		m.category = 0, m.stage = 5, m.faction = 5;
+		fd.missions.push_back(m);
+	}
+	Board f;
+	Shot(f, fd, 636, 566, dir + "/12-fraktionen.png");
+	const char* names[] = { "allgemein", "uc", "fc", "ryujin", "ta", "cf" };
+	for (int i = 0; i < 6; ++i) {
+		Board g;
+		g.Draw(fd, 636, 566);  // the row is known after a picture
+		g.Key(1, a);  // into the row
+		for (int k = 0; k < i; ++k) g.Key(4, a);
+		g.Key(5, a), g.Key(2, a);  // filter, back to the tiles
+		Shot(g, fd, 636, 566, dir + "/13-filter-" + std::to_string(i) + "-" + names[i] + ".png");
+	}
+	// a list under the UC filter
+	Board u;
+	u.Draw(fd, 636, 566);
+	u.Key(1, a), u.Key(4, a), u.Key(5, a), u.Key(2, a), u.Key(4, a), u.Key(5, a);
+	Shot(u, fd, 636, 566, dir + "/14-uc-kampf.png");
+	Board r;
+	r.Draw(fd, 636, 566);
+	r.Key(1, a), r.Key(4, a), r.Key(4, a), r.Key(4, a), r.Key(5, a), r.Key(1, a);
+	Shot(r, fd, 636, 566, dir + "/15-cursor-reihe.png");
 	return 0;
 }

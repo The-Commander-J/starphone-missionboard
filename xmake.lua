@@ -2,7 +2,7 @@
 includes("lib/commonlibsf")
 
 set_project("StarPhoneMissionBoard")
-set_version("0.2.9")
+set_version("0.3.0")
 set_languages("c++23")
 set_warnings("allextra")
 
@@ -13,7 +13,7 @@ add_requires("nlohmann_json")
 add_requires("zlib")          -- the game's string tables in its BA2 archive
 
 -- the drawn board (no game or Windows headers; also used by the test)
-local core_files = { "src/core/util.cpp", "src/core/canvas.cpp", "src/core/board.cpp", "src/core/gamefiles.cpp" }
+local core_files = { "src/core/util.cpp", "src/core/canvas.cpp", "src/core/board.cpp", "src/core/gamefiles.cpp", "src/core/assets.cpp" }
 
 target("StarPhoneMissionBoard")
     add_rules("commonlibsf.plugin", {

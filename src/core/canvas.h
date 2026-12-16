@@ -49,7 +49,7 @@ namespace MB
 		void Fill(int x, int y, int w, int h, Rgb a_c, float a_alpha = 1.0f);
 		void Frame(int x, int y, int w, int h, int a_thick, Rgb a_c);
 		// the picture scaled to cover the box (cropped at the long side), bilinear
-		void Cover(const Image& a_im, int x, int y, int w, int h);
+		void Cover(const Image& a_im, int x, int y, int w, int h, float a_alpha = 1.0f);
 
 		// UTF-8 text at baseline-independent top a_y; returns the width drawn
 		int  Text(int x, int y, const std::string& a_utf8, float a_px, Rgb a_c, float a_alpha = 1.0f);

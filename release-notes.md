@@ -1,6 +1,13 @@
-StarPhone Mission Board 0.2.9 (Prototyp): das Mission Board auf dem StarPhone Pro Max, selbst gezeichnet nach Entwurf v2.
+StarPhone Mission Board 0.3.0 (Prototyp): das Mission Board auf dem StarPhone Pro Max, mit Fraktionen nach Michaels Entwurf (Layout.psd).
 
-- Fracht-, Passagier- und Schmuggelmissionen haben einen Abholort ("Pick Up Location" über "Target Location"): der nächste passende Ort, derselbe Planet, dann dasselbe System, sonst das nächste System nach den Sternpositionen
+- Fraktionsreihe über den Kacheln: Allgemein, UC (mit SysDef und Vanguard), Freestar, Ryujin, Trackers Alliance, Crimson Fleet; nur Fraktionen mit Missionen, links ausgerichtet
+- Enter auf eine Fraktion filtert, Enter auf die gewählte hebt den Filter auf; die anderen werden halb durchsichtig
+- Farbwelten aus dem Entwurf für Kacheln, Kopf, Listen und Detailfeld; ungefiltert in Amber; Trackers Alliance in eigenem Blau
+- Fraktionsmissionen nur für Mitglieder (die Fraktionen des Spielers; abschaltbar in der INI: require_membership=0)
+- Uhrzeit unter dem Datum (UTC aus den Spielstunden)
+- Animation beim Öffnen und Überblenden bei Filter- und Seitenwechsel
+- "Neu einlesen" und "Optionen" stehen nicht mehr unter den Kacheln: Optionen über die Einstellungen des Handys, neu eingelesen wird beim Öffnen
+
 - "Your Cargo Space" vom Schiff (Ladung und CarryWeight), bei jeder Frachtmission gleich; vorher nur richtig bei Missionen, die ein Terminal schon gezeigt hatte
 - Scanlines im Hintergrund wie auf dem StarPhone (jede vierte Bildschirmzeile, unter der Statusleiste versetzt)
 - "Pick Up Location" auch, wenn man schon am Abholort ist (dann dieser Ort)

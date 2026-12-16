@@ -55,7 +55,7 @@
 
 namespace
 {
-	constexpr const char* kVersion = "0.2.9";
+	constexpr const char* kVersion = "0.3.0";
 	constexpr const char* kAppId = "missionboard";
 	constexpr const char* kIniPath = "Data\\SFSE\\Plugins\\StarPhoneMissionBoard.ini";
 	constexpr const char* kPhoneIni = "Data\\SFSE\\Plugins\\PhoneTest.ini";
@@ -90,6 +90,12 @@ namespace
 		int                      acceptStage_ = 10;  // MissionQuestScript.AcceptStage
 		bool                     names = true;       // fill <Alias=...> from sqv
 		int                      bottomMargin = 0;   // [display] pixels the phone's frame covers at the bottom
+		// [factions] parts of editor IDs that give a mission its faction (lower case; the part must end there or be
+		// followed by a digit or '_'), and parts of the editor IDs of the game's factions the player must be in
+		std::vector<std::string> factionTags[6] = { {}, { "_uc" }, { "_fcr" }, { "_rir" }, { "_cfr" }, { "_ta", "sfbgs003_mb_elite" } };
+		std::vector<std::string> memberTags[6] = { {}, { "sysdef", "vanguard" }, { "freestarranger" }, { "ryujin" }, { "crimsonfleet" },
+			{ "trackersalliance" } };
+		bool                     requireMember = true;
 	} g_config;
 
 	std::string Lower(std::string a_s)
@@ -134,6 +140,20 @@ namespace
 		  << "[names]\n"
 		  << "; 1: fill the placeholders of mission names (<Alias=PrimaryRef> ...) from the console command sqv\n"
 		  << "names=1\n\n"
+		  << "[factions]\n"
+		  << "; parts of editor IDs that give a mission its faction (any case; comma separated)\n"
+		  << "faction_uc=_UC\n"
+		  << "faction_fc=_FCR\n"
+		  << "faction_ry=_RIR\n"
+		  << "faction_cf=_CFR\n"
+		  << "faction_ta=_TA, SFBGS003_MB_Elite\n"
+		  << "; 1: a faction's missions only for its members; member_xx: parts of the editor IDs of the game's factions\n"
+		  << "require_membership=1\n"
+		  << "member_uc=SysDef, Vanguard\n"
+		  << "member_fc=FreestarRanger\n"
+		  << "member_ry=Ryujin\n"
+		  << "member_cf=CrimsonFleet\n"
+		  << "member_ta=TrackersAlliance\n\n"
 		  << "[display]\n"
 		  << "; pixels at the bottom of the board that the phone's frame covers (at 566 pixels high)\n"
 		  << "bottom_margin=0\n";
@@ -179,6 +199,14 @@ namespace
 			else if (key == "ready_stage") g_config.readyStage = std::atoi(val.c_str());
 			else if (key == "accept_stage") g_config.acceptStage_ = std::atoi(val.c_str());
 			else if (key == "names") g_config.names = std::atoi(val.c_str()) != 0;
+			else if (key == "require_membership") g_config.requireMember = std::atoi(val.c_str()) != 0;
+			else if (key.rfind("faction_", 0) == 0 || key.rfind("member_", 0) == 0) {
+				static const char* kIds[6] = { "", "uc", "fc", "ry", "cf", "ta" };
+				const bool        member = key[0] == 'm';
+				const std::string id = key.substr(member ? 7 : 8);
+				for (int i = 1; i < 6; ++i)
+					if (id == kIds[i]) list(member ? g_config.memberTags[i] : g_config.factionTags[i]);
+			}
 			else if (key == "bottom_margin") g_config.bottomMargin = std::clamp(std::atoi(val.c_str()), 0, 200);
 		}
 		g_config.stageOffset = std::min<std::uint32_t>(g_config.stageOffset, 0x400);
@@ -864,12 +892,78 @@ namespace
 
 	// 0 on the board, 1 accepted, 2 neither (not running, waiting for a start, or done), 3 on the board with something
 	// to pick up, but the player is not at a pickup place
+	// ---- factions: from the mission's editor ID; the player's membership from the game's factions ----
+
+	int FactionOf(const std::string& a_edid)
+	{
+		const auto l = Lower(a_edid);
+		for (int f = 1; f < 6; ++f)
+			for (const auto& tag : g_config.factionTags[f])
+				for (std::size_t p = l.find(tag); p != std::string::npos; p = l.find(tag, p + 1)) {
+					const std::size_t e = p + tag.size();
+					if (e >= l.size() || l[e] == '_' || std::isdigit(static_cast<unsigned char>(l[e]))) return f;
+				}
+		return 0;
+	}
+
+	bool g_member[6] = { true, true, true, true, true, true };
+
+	// once per refresh: is the player in a faction whose editor ID has one of the member tags?
+	void ReadMembership()
+	{
+		static std::vector<std::pair<std::string, RE::TESFaction*>> factions;  // the game's factions (read once)
+		if (factions.empty()) {
+			if (auto* map = *reinterpret_cast<std::uint8_t**>(kAllForms.address())) {
+				auto* lock = reinterpret_cast<RE::BSReadWriteLock*>(map + 0x30);
+				lock->LockRead();
+				const auto* entries = *reinterpret_cast<const std::uint8_t* const*>(map + 0x10);
+				const auto  capacity = std::min<std::uint64_t>(*reinterpret_cast<const std::uint64_t*>(map + 0x18), 1ull << 26);
+				auto        walk = [&]() {
+                    for (std::uint64_t i = 0; entries && i < capacity; ++i) {
+                        const auto* e = entries + i * 0x18;
+                        if (*reinterpret_cast<const std::int32_t*>(e + 0x10) == -1) continue;
+                        auto* form = *reinterpret_cast<RE::TESForm* const*>(e + 8);
+                        if (!form || *reinterpret_cast<const std::uint32_t*>(e) != form->GetFormID()) continue;
+                        if (form->GetFormType() != RE::FormType::kFACT) continue;
+                        const char* ed = form->GetFormEditorID();
+                        if (ed && *ed) factions.emplace_back(Lower(ed), static_cast<RE::TESFaction*>(form));
+                    }
+				};
+				Guard("form table (factions)", walk);
+				lock->UnlockRead();
+			}
+			REX::INFO("factions: {} in the game", factions.size());
+		}
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		if (!player) return;
+		static std::string last;
+		std::string        log;
+		for (int f = 1; f < 6; ++f) {
+			int  known = 0;
+			bool in = false;
+			std::string names;
+			for (const auto& [ed, form] : factions) {
+				if (std::none_of(g_config.memberTags[f].begin(), g_config.memberTags[f].end(), [&](const std::string& tag) { return ed.find(tag) != std::string::npos; })) continue;
+				++known;
+				bool yes = false;
+				auto ask = [&]() { yes = player->IsInFaction(form); };
+				Guard("faction", ask);
+				if (yes) in = true, names += (names.empty() ? "" : ",") + ed;
+			}
+			// no faction found to ask: the missions stay (a mod or another game version may name them otherwise)
+			g_member[f] = !g_config.requireMember || known == 0 || in;
+			log += std::format(" {}={}({} of {}{}{})", f, int(g_member[f]), int(in), known, names.empty() ? "" : ": ", names);
+		}
+		if (log != last) last = log, REX::INFO("membership:{}", log);
+	}
+
 	int State(const Quest& q)
 	{
 		if (InLog(q)) return 1;
 		if (!q.running()) return 2;
 		if (q.stage >= g_config.readyStage && q.stage < g_config.acceptStage_) {
 			if (!q.filled) return 2;
+			if (!g_member[FactionOf(q.edid)]) return 2;  // a faction's mission for its members only
 			const auto kw = PickupKeyword(q);
 			return !kw.empty() && !g_placeKeywords.count(kw) ? 3 : 0;  // 3: on the board, but only to be taken at a pickup place
 		}
@@ -1363,6 +1457,25 @@ namespace
 			if (!sys.empty() && sys != "—" && sys != "-" && sys != g_shipPlace) d.system += " · " + sys;
 		}
 		d.date = QueryText("date");
+		{
+			// the phone's date may end in its clock ("Oct 1, 2330 08:44"): the date alone; the clock under it is the
+			// universal time from the game's hours
+			std::string phoneTime;
+			if (const auto sp = d.date.rfind(' '); sp != std::string::npos && d.date.find(':', sp) != std::string::npos)
+				phoneTime = d.date.substr(sp + 1), d.date = Trim(d.date.substr(0, sp));
+			const std::string gh = QueryText("game_hours");
+			if (!gh.empty()) {
+				const double hours = std::atof(gh.c_str());
+				const double day = std::fmod(std::max(0.0, hours), 24.0);
+				const int    hh = int(day), mm = int((day - hh) * 60.0);
+				d.time = std::format("{:02}:{:02} UTC", hh, mm);
+			}
+			static int logged = 0;
+			if (logged < 3 && !gh.empty()) {
+				++logged;
+				REX::INFO("clock: phone '{}' (date '{}'), game hours {} -> {}", phoneTime, d.date, gh, d.time);
+			}
+		}
 		d.version = kVersion;
 		d.fault = g_fault;
 		d.bottomMargin = g_config.bottomMargin;
@@ -1380,6 +1493,7 @@ namespace
 			m.title = FilledTitle(q, &m.details);
 			m.kind = Kind(q.edid);
 			m.edid = q.edid;
+			m.faction = FactionOf(q.edid);
 			m.category = Category(q);
 			m.state = st;
 			m.stage = q.stage;
@@ -1439,12 +1553,20 @@ namespace
 	}
 
 	// draws the board and shows it
-	void Redraw()
+	MB::BoardData g_lastData;
+	bool          g_animTimer = false;
+	bool          g_openAnim = false;  // the next picture starts the opening animation
+
+	void Redraw(bool a_rebuild = true)
 	{
 		int w = 636, h = 566;
 		CanvasSize(w, h);
 		MB::Image img;
-		auto      draw = [&]() { img = g_board.Draw(BuildData(), w, h); };
+		auto      draw = [&]() {
+            if (a_rebuild || g_lastData.version.empty()) g_lastData = BuildData();
+            if (g_openAnim) g_openAnim = false, g_board.StartOpen();
+            img = g_board.Draw(g_lastData, w, h);
+		};
 		if (!Guard("Draw", draw) || img.Empty()) return;
 		auto send = [&]() { g_api->SetImage(g_app, "screen", img.rgba.data(), img.w, img.h); };
 		if (!Guard("SetImage", send)) return;
@@ -1452,6 +1574,13 @@ namespace
 			g_pageShown = true;
 			REX::INFO("canvas {} x {}", w, h);
 			SetPage(json{ { "id", "board" }, { "title", "Mission Board" }, { "canvas", "mem:screen" } }, "board");
+			if (HAS(SetTimer)) g_api->SetTimer(g_app, "clock", 2000, 1);  // the clock in the header
+		}
+		// the animation's frames come from a timer (about 30 a second) until it is over
+		const bool anim = g_board.Animating();
+		if (anim != g_animTimer && HAS(SetTimer)) {
+			g_animTimer = anim;
+			g_api->SetTimer(g_app, "anim", anim ? 33 : 0, anim ? 1 : 0);
 		}
 	}
 
@@ -1459,6 +1588,7 @@ namespace
 	{
 		ScanQuests();
 		ReadPlace();
+		ReadMembership();
 		if (HAS(Fetch)) {
 			REX::INFO("asking the phone for the quest list");
 			auto ask = [&]() { g_api->Fetch(g_app, "quests", "quests"); };  // the answer shows the page again
@@ -1525,11 +1655,14 @@ namespace
 		case STARPHONE_EVENT_OPEN:
 			g_pageShown = false;
 			if (target == "settings") g_board.Options();
+			else g_openAnim = true;
 			g_sqvAsked.clear();
 			Refresh();
 			break;
 		case STARPHONE_EVENT_CLOSE:
 			g_pageShown = false;
+			if (HAS(SetTimer)) g_api->SetTimer(g_app, "clock", 0, 0), g_api->SetTimer(g_app, "anim", 0, 0);
+			g_animTimer = false;
 			break;
 		case STARPHONE_EVENT_KEY: {
 			MB::Action act;
@@ -1565,6 +1698,15 @@ namespace
 			}
 			break;
 		case STARPHONE_EVENT_TIMER:
+			if (target == "anim") Redraw(false);
+			if (target == "clock" && g_pageShown && !g_board.Animating()) {
+				// only the clock changes: the cached data with a new time
+				g_lastData.time = QueryText("game_hours").empty() ? g_lastData.time : [] {
+					const double day = std::fmod(std::max(0.0, std::atof(QueryText("game_hours").c_str())), 24.0);
+					return std::format("{:02}:{:02} UTC", int(day), int((day - int(day)) * 60.0));
+				}();
+				Redraw(false);
+			}
 			if (target == "texts") Redraw();
 			if (target == "names1" || target == "names2") {
 				ParseLate();

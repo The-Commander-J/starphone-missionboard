@@ -21,12 +21,14 @@ namespace MB
 		int         stage = 0;
 		std::string description;  // a short text under the title
 		std::vector<std::pair<std::string, std::string>> details;  // label, value: shown first in the panel
+		int         faction = 0;  // 0 none, 1 UC (SysDef, Vanguard), 2 Freestar, 3 Ryujin, 4 Crimson Fleet, 5 Trackers Alliance
 		std::string pickup;  // state 3: the nearest pick up location ("Akila City"); also the first detail row
 	};
 
 	struct BoardData
 	{
 		std::string          place, system, date;
+		std::string          time;  // the clock under the date ("18:46 UTC")
 		std::string          pickupNote;  // under the tiles: where cargo and passengers can be taken here
 		bool                 atPickup = false;
 		std::vector<Mission> missions;
@@ -63,6 +65,9 @@ namespace MB
 		Image Draw(const BoardData& a_data, int a_w, int a_h);
 
 		void Home() { m_view = 0; }
+		// the opening animation (the tiles come in); later Draw calls show its frames
+		void StartOpen();
+		bool Animating() const { return m_anim != 0; }
 		void Options() { m_view = 2, m_opt = 0; }
 		bool AtHome() const { return m_view == 0; }
 
@@ -82,7 +87,19 @@ namespace MB
 		void DrawOptions(Canvas& c, float s, const BoardData& d);
 		void DrawFoot(Canvas& c, float s, const std::string& a_left, const std::vector<std::pair<std::string, std::string>>& a_keys);
 
+		void StartFade();    // a cross-fade from the last picture to the next (filter and page changes)
+		std::vector<int> Factions(const BoardData& a_data) const;  // the faction row: factions with missions on the board
+		bool             Shown(const Mission& m) const { return m_filter < 0 || m.faction == m_filter; }
+
 		int m_h = 0;         // height in use (the picture minus the bottom margin)
+		int m_filter = -1;   // the faction filter (-1 none, 0 missions without a faction, 1.. a faction)
+		bool m_inRow = false;  // start: the cursor is in the faction row
+		int  m_frow = 0;       // its place in the row
+		int  m_rowN = 0;       // tiles in the row at the last Draw
+		std::vector<int> m_rowFactions;
+		int   m_anim = 0;      // 0 none, 1 opening, 2 cross-fade
+		long long m_animT0 = 0;  // its start (ms, steady clock)
+		Image m_prev, m_last;  // the picture before the fade, the last one drawn
 		int m_view = 0;      // 0 start, 1 category, 2 options
 		int m_tile = 0;      // start: 0..5 tiles, 6 refresh, 7 options
 		int m_opt = 0;       // options: 0 language, 1 raw dump

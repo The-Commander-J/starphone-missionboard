@@ -1,8 +1,10 @@
 #include "core/board.h"
 
+#include "core/assets.h"
 #include "core/util.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <format>
 
@@ -11,14 +13,84 @@ namespace MB
 	namespace
 	{
 		// Entwurf v2 colours
-		constexpr Rgb kBg{ 14, 19, 27 }, kBgLow{ 10, 14, 20 }, kGridLine{ 22, 28, 37 }, kRule{ 42, 49, 60 }, kTile{ 18, 25, 34 },
-			kTileBorder{ 35, 44, 56 }, kTileLabel{ 24, 32, 43 }, kAmber{ 224, 162, 58 }, kText{ 232, 234, 238 }, kSoft{ 207, 212, 218 },
-			kMuted{ 143, 150, 162 }, kFaint{ 107, 116, 130 }, kOff{ 74, 82, 94 }, kGreen{ 79, 194, 122 }, kGreenDark{ 44, 74, 47 },
-			kGreenLine{ 52, 150, 88 }, kGold{ 243, 198, 62 }, kSel{ 242, 242, 242 }, kRow{ 18, 25, 34 }, kRowSel{ 31, 42, 54 },
-			kButton{ 20, 27, 36 }, kButtonLine{ 47, 57, 70 }, kDark{ 14, 19, 27 }, kLabelDark{ 58, 42, 16 };
+		constexpr Rgb kBg{ 14, 19, 27 }, kBgLow{ 10, 14, 20 }, kGridLine{ 22, 28, 37 }, kTileLabel{ 24, 32, 43 }, kText{ 232, 234, 238 },
+			kSoft{ 207, 212, 218 }, kMuted{ 143, 150, 162 }, kFaint{ 107, 116, 130 }, kOff{ 74, 82, 94 }, kGreen{ 79, 194, 122 },
+			kGreenDark{ 44, 74, 47 }, kGreenLine{ 52, 150, 88 }, kGold{ 243, 198, 62 }, kSel{ 242, 242, 242 }, kButton{ 20, 27, 36 },
+			kButtonLine{ 47, 57, 70 }, kDark{ 14, 19, 27 }, kLabelDark{ 58, 42, 16 };
+
+		// a faction's colours (Michael's design Layout.psd: "no faction" in the phone's amber, UC, Freestar, Ryujin,
+		// Crimson Fleet; Trackers Alliance made to fit)
+		struct Theme
+		{
+			Rgb accent;   // date, clock, place, tabs, the panel's edge
+			Rgb rule;     // the lines under the header and over the keys
+			Rgb frame;    // tile frames
+			Rgb icon;     // icons on the tiles
+			Rgb inTop;    // a tile's picture part
+			Rgb inBot;    // a tile's label part
+			Rgb label;    // its name
+			Rgb sub;      // the line under it
+			Rgb actTop;   // the selected tile (without a picture)
+			Rgb actBot;
+			Rgb actInk;   // text on the selected tile's label part
+			Rgb actIcon;  // its icon
+			Rgb globe;
+		};
+		constexpr Theme kThemes[6] = {
+			// no faction: the phone's amber
+			{ { 224, 162, 58 }, { 116, 66, 0 }, { 224, 162, 58 }, { 224, 162, 58 }, { 71, 41, 0 }, { 116, 66, 0 }, { 210, 150, 50 }, { 160, 108, 30 },
+				{ 204, 127, 0 }, { 224, 162, 58 }, { 20, 16, 10 }, { 20, 16, 10 }, { 224, 162, 58 } },
+			// United Colonies
+			{ { 118, 155, 177 }, { 70, 91, 118 }, { 129, 149, 162 }, { 151, 172, 199 }, { 13, 22, 32 }, { 25, 37, 53 }, { 129, 149, 161 }, { 104, 122, 136 },
+				{ 37, 52, 71 }, { 102, 139, 161 }, { 14, 24, 34 }, { 240, 244, 248 }, { 107, 144, 166 } },
+			// Freestar Collective
+			{ { 229, 177, 57 }, { 228, 176, 57 }, { 228, 176, 57 }, { 224, 162, 58 }, { 24, 27, 30 }, { 76, 51, 0 }, { 227, 175, 57 }, { 190, 146, 50 },
+				{ 98, 72, 24 }, { 230, 171, 34 }, { 30, 22, 5 }, { 229, 177, 57 }, { 178, 131, 51 } },
+			// Ryujin Industries
+			{ { 229, 32, 39 }, { 229, 32, 39 }, { 229, 32, 39 }, { 201, 20, 8 }, { 25, 8, 12 }, { 66, 6, 1 }, { 229, 31, 39 }, { 200, 40, 44 },
+				{ 213, 211, 208 }, { 221, 42, 36 }, { 255, 255, 255 }, { 10, 10, 10 }, { 159, 16, 7 } },
+			// Crimson Fleet
+			{ { 170, 32, 28 }, { 137, 29, 27 }, { 137, 29, 27 }, { 201, 20, 8 }, { 29, 12, 17 }, { 75, 6, 1 }, { 206, 0, 7 }, { 170, 20, 20 },
+				{ 68, 10, 9 }, { 153, 26, 22 }, { 40, 8, 8 }, { 10, 10, 10 }, { 106, 13, 4 } },
+			// Trackers Alliance
+			{ { 126, 168, 212 }, { 62, 92, 130 }, { 110, 150, 192 }, { 140, 180, 222 }, { 12, 22, 36 }, { 26, 44, 68 }, { 130, 170, 212 }, { 100, 132, 168 },
+				{ 40, 60, 90 }, { 96, 136, 182 }, { 12, 20, 32 }, { 240, 244, 248 }, { 110, 150, 192 } },
+		};
+		const Theme* g_th = &kThemes[0];
+		bool         g_german = false;
+
+		// the colours that follow the faction filter (set in Draw)
+		Rgb kAmber{ 224, 162, 58 }, kRule{ 42, 49, 60 }, kTile{ 18, 25, 34 }, kTileBorder{ 35, 44, 56 }, kRow{ 18, 25, 34 }, kRowSel{ 31, 42, 54 };
+
+		Rgb Mix(Rgb a, Rgb b, float t)
+		{
+			return { uint8_t(float(a.r) + (float(b.r) - float(a.r)) * t), uint8_t(float(a.g) + (float(b.g) - float(a.g)) * t),
+				uint8_t(float(a.b) + (float(b.b) - float(a.b)) * t) };
+		}
+
+		void UseTheme(int a_faction)
+		{
+			g_th = &kThemes[a_faction >= 0 && a_faction < 6 ? a_faction : 0];
+			kAmber = g_th->accent;
+			kRule = a_faction < 0 ? Rgb{ 116, 66, 0 } : g_th->rule;
+			kTile = Mix(kBg, g_th->inTop, 0.45f);
+			kTileBorder = Mix(kBg, g_th->frame, 0.35f);
+			kRow = Mix(kBg, g_th->inTop, 0.5f);
+			kRowSel = Mix(kBg, g_th->inBot, 0.6f);
+		}
+
+		long long NowMs()
+		{
+			return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+		}
+
+		const char* FactionName(int f)
+		{
+			static const char* n[6] = { "", "United Colonies", "Freestar Collective", "Ryujin Industries", "Crimson Fleet", "Trackers Alliance" };
+			return f > 0 && f < 6 ? n[f] : (g_german ? "Allgemein" : "General");
+		}
 
 		constexpr int kTileCat[6] = { kAll, 0, 1, 2, 3, kAccepted };
-		bool          g_german = false;
 		bool          g_debug = false;
 
 		// the phone's status bar over a canvas page (StarPhone Pro Max src/ui.cpp StatusBar, as Squad Link): the canvas
@@ -204,6 +276,7 @@ namespace MB
 	{
 		std::vector<Tab> tabs{ { Tr("ALL", "ALLE"), 0 } };
 		for (const auto& m : d.missions) {
+			if (!Shown(m)) continue;
 			const bool mine = m_cat == kAccepted ? m.state == 1 : (m.state == 0 || m.state == 3) && (m_cat == kAll || m.category == m_cat);
 			if (!mine) continue;
 			++tabs[0].n;
@@ -224,6 +297,7 @@ namespace MB
 		std::vector<const Mission*> rows;
 		for (int pass = 0; pass < 2; ++pass)  // on the board first, then the ones only at a pickup place
 			for (const auto& m : d.missions) {
+				if (!Shown(m)) continue;
 				const bool mine = m_cat == kAccepted ? m.state == 1 : (m_cat == kAll || m.category == m_cat);
 				if (!mine) continue;
 				if (m_cat != kAccepted && m.state != (pass == 0 ? 0 : 3)) continue;
@@ -251,27 +325,41 @@ namespace MB
 		a_action = {};
 		enum { kUp = 1, kDown, kLeft, kRight, kEnter, kBack };
 		if (m_view == 0) {
+			const int rowN = int(m_rowFactions.size());
+			if (m_inRow) {
+				switch (a_key) {
+				case kLeft: m_frow = std::max(0, m_frow - 1); return true;
+				case kRight: m_frow = std::min(rowN - 1, m_frow + 1); return true;
+				case kDown: m_inRow = false, m_tile = std::min(2, m_frow * 3 / std::max(1, rowN)); return true;
+				case kUp: return true;
+				case kEnter:
+					if (m_frow >= 0 && m_frow < rowN) {
+						// Enter on the chosen faction takes the filter away, on another one sets it
+						const int f = m_rowFactions[m_frow];
+						StartFade();
+						m_filter = m_filter == f ? -1 : f;
+					}
+					return true;
+				default: return false;  // Back leaves the app
+				}
+			}
 			switch (a_key) {
 			case kUp:
-				if (m_tile >= 6) m_tile = 3 + (m_tile - 6) * 2;  // back to the lower tiles
-				else if (m_tile >= 3) m_tile -= 3;
+				if (m_tile >= 3) m_tile -= 3;
+				else if (rowN > 0) m_inRow = true, m_frow = std::clamp(m_tile * rowN / 3, 0, rowN - 1);
 				return true;
 			case kDown:
 				if (m_tile < 3) m_tile += 3;
-				else if (m_tile < 6) m_tile = m_tile == 3 ? 6 : 7;
 				return true;
 			case kLeft:
-				if (m_tile == 7) m_tile = 6;
-				else if (m_tile % 3 && m_tile < 6) --m_tile;
+				if (m_tile % 3) --m_tile;
 				return true;
 			case kRight:
-				if (m_tile == 6) m_tile = 7;
-				else if (m_tile % 3 != 2 && m_tile < 6) ++m_tile;
+				if (m_tile % 3 != 2) ++m_tile;
 				return true;
 			case kEnter:
-				if (m_tile == 6) a_action.type = Action::kRefresh;
-				else if (m_tile == 7) m_view = 2, m_opt = 0;
-				else m_view = 1, m_cat = kTileCat[m_tile], m_tab = 0, m_row = 0, m_scroll = 0, m_focus = 0;
+				StartFade();
+				m_view = 1, m_cat = kTileCat[m_tile], m_tab = 0, m_row = 0, m_scroll = 0, m_focus = 0;
 				return true;
 			default:
 				return false;  // Back leaves the app
@@ -288,7 +376,7 @@ namespace MB
 				else if (m_opt == 1) a_action = { Action::kDebug, g_debug ? 0u : 1u };
 				else if (a_key == kEnter) a_action.type = Action::kRawDump;
 				return true;
-			case kBack: m_view = 0; return true;
+			case kBack: StartFade(), m_view = 0; return true;
 			default: return false;
 			}
 		}
@@ -313,7 +401,7 @@ namespace MB
 			return true;
 		case kBack:
 			if (m_focus == 1) m_focus = 0;
-			else m_view = 0;
+			else StartFade(), m_view = 0;
 			return true;
 		default:
 			return false;
@@ -323,18 +411,35 @@ namespace MB
 	void Board::DrawHeader(Canvas& c, float s, const BoardData& d, const std::string& a_title, const std::string& a_count)
 	{
 		const int pad = int(30 * s), W = c.W();
-		DrawIcon(c, 9, float(pad), 16 * s, 40 * s, kAmber);
-		const int   tx = pad + int(52 * s);
+		DrawIcon(c, 9, float(pad), 16 * s, 39 * s, g_th->globe);
+		const int   tx = pad + int(51 * s);
 		std::string place = Upper(d.place.empty() ? "?" : d.place);
-		const int   pw = c.Text(tx, int(17 * s), c.Fit(place, 12 * s, int(260 * s)), 12 * s, kAmber);
-		if (!d.system.empty() && Upper(d.system) != place) c.Text(tx + pw, int(17 * s), c.Fit("  |  " + Upper(d.system), 12 * s, int(200 * s)), 12 * s, kFaint);
-		const int hw = c.Text(tx, int(33 * s), a_title, 24 * s, kText);
-		if (!a_count.empty()) c.Text(tx + hw + int(10 * s), int(41 * s), a_count, 15 * s, kMuted);
+		const int   pw = c.Text(tx, int(16 * s), c.Fit(place, 11 * s, int(260 * s)), 11 * s, g_th->accent);
+		if (!d.system.empty() && Upper(d.system) != place)
+			c.Text(tx + pw, int(16 * s), c.Fit("  |  " + Upper(d.system), 11 * s, int(200 * s)), 11 * s, Mix(kBg, g_th->accent, 0.55f));
+		const int hw = c.Text(tx, int(32 * s), a_title, 23 * s, kText);
+		if (!a_count.empty()) c.Text(tx + hw + int(10 * s), int(40 * s), a_count, 15 * s, kMuted);
 		if (!d.date.empty()) {
-			const std::string date = c.Fit(d.date, 12 * s, int(150 * s));
-			c.Text(W - pad - c.TextWidth(date, 12 * s), int(22 * s), date, 12 * s, kSoft);
+			const std::string date = c.Fit(Upper(d.date), 11 * s, int(150 * s));
+			c.Text(W - pad - c.TextWidth(date, 11 * s), int(22 * s), date, 11 * s, g_th->accent);
 		}
+		if (!d.time.empty()) c.Text(W - pad - c.TextWidth(d.time, 13 * s), int(39 * s), d.time, 13 * s, g_th->accent);
 		c.Fill(pad, int(66 * s), W - 2 * pad, std::max(1, int(s)), kRule);
+	}
+
+	std::vector<int> Board::Factions(const BoardData& d) const
+	{
+		// the design's order: general, UC, Freestar, Ryujin, Trackers Alliance, Crimson Fleet
+		static constexpr int kOrder[6] = { 0, 1, 2, 3, 5, 4 };
+		bool has[6] = {};
+		for (const auto& m : d.missions)
+			if ((m.state == 0 || m.state == 3) && m.faction >= 0 && m.faction < 6) has[m.faction] = true;
+		std::vector<int> out;
+		for (int f : kOrder)
+			if (has[f] || f == m_filter) out.push_back(f);
+		// only missions without a faction: no row
+		if (out.size() == 1 && out[0] == 0 && m_filter < 0) out.clear();
+		return out;
 	}
 
 	// the key bar as the phone draws its own (StarPhone Pro Max prompts, the geometry Fleet Link took over): a rule,
@@ -401,63 +506,82 @@ namespace MB
 		DrawHeader(c, s, d, "MISSION BOARD", "");
 		int board = 0, accepted = 0, later = 0, cat[5] = {}, catLater[5] = {};
 		for (const auto& m : d.missions) {
+			if (!Shown(m)) continue;
 			if (m.state == 0) ++board, ++cat[m.category];
 			if (m.state == 3) ++later, ++catLater[m.category];
 			if (m.state == 1) ++accepted;
 		}
-		const int pad = int(30 * s), gap = int(8 * s), W = c.W();
-		const int tw = (W - 2 * pad - 2 * gap) / 3, th = int(150 * s), y0 = int(80 * s);
+		auto X = [&](float v) { return int(std::lround(v * s)); };
+
+		// the faction row (left-aligned; the ones not chosen half transparent while a filter is on)
+		m_rowFactions = Factions(d);
+		const int rowN = int(m_rowFactions.size());
+		if (rowN == 0) m_inRow = false;
+		m_frow = std::clamp(m_frow, 0, std::max(0, rowN - 1));
+		const int fy = X(78), fh = X(93), fw = X(89);
+		for (int i = 0; i < rowN && i < 6; ++i) {
+			const int   f = m_rowFactions[i];
+			const int   fx = X(30.0f + 97.0f * float(i));
+			const float a = (m_filter >= 0 && f != m_filter) ? 0.45f : 0.96f;
+			if (f > 0 && !Assets::Row(f).Empty()) c.Cover(Assets::Row(f), fx, fy, fw, fh, a);
+			else {
+				// missions without a faction: the phone's amber, a globe
+				c.Fill(fx, fy, fw, fh, { 16, 22, 32 }, a);
+				const float is = 50 * s;
+				DrawIcon(c, 9, float(fx) + (float(fw) - is) / 2, float(fy) + (float(fh) - X(3) - is) / 2, is, Mix({ 16, 22, 32 }, kThemes[0].accent, a));
+				c.Fill(fx, fy + fh - X(3), fw, X(3), kThemes[0].accent, a);
+			}
+			if (m_inRow && m_frow == i) c.Frame(fx - X(3), fy - X(3), fw + X(6), fh + X(6), std::max(2, X(2)), kSel);
+		}
+
+		// the tiles: two rows of three
+		const int tw = X(184), top = X(107), bot = X(41);
 		for (int i = 0; i < 6; ++i) {
-			const int  x = pad + (i % 3) * (tw + gap), y = y0 + (i / 3) * (th + gap);
+			const int  x = X(31.0f + 194.0f * float(i % 3)), y = X(i < 3 ? 180.0f : 338.0f), th = top + bot;
 			const int  catI = kTileCat[i];
 			const int  n = catI == kAll ? board : catI == kAccepted ? accepted : cat[catI];
 			const int  nl = catI == kAll ? later : catI == kAccepted ? 0 : catLater[catI];
-			const bool sel = m_tile == i, dim = n == 0 && nl > 0, acc = catI == kAccepted;
-			c.Fill(x, y, tw, th, kTile, 0.92f);
-			c.Frame(x, y, tw, th, std::max(1, int(s)), kTileBorder);
-			if (sel) c.Frame(x - int(4 * s), y - int(4 * s), tw + int(8 * s), th + int(8 * s), std::max(2, int(2 * s)), kSel);
-			const int lh = int(42 * s);
-			const Rgb ic = dim ? kOff : acc ? kGreen : kAmber;
-			const float is = 52 * s;
-			DrawIcon(c, i, float(x) + (float(tw) - is) / 2, float(y) + (float(th - lh) - is) / 2, is, ic);
+			const bool act = !m_inRow && m_tile == i, acc = catI == kAccepted, empty = n == 0 && nl == 0;
+			const float is = 46 * s;
+			Rgb topC, botC, frameC, iconC, labelC, subC;
+			if (acc) {
+				topC = act ? Rgb{ 26, 58, 40 } : Rgb{ 17, 24, 33 }, botC = act ? kGreen : Rgb{ 22, 30, 41 };
+				frameC = kGreen, iconC = kGreen, labelC = act ? kDark : kGreen, subC = labelC;
+			} else if (act) {
+				topC = g_th->actTop, botC = g_th->actBot, frameC = g_th->frame, iconC = g_th->actIcon, labelC = g_th->actInk;
+				subC = Mix(g_th->actBot, g_th->actInk, 0.7f);
+			} else {
+				topC = g_th->inTop, botC = g_th->inBot, frameC = g_th->frame, iconC = g_th->icon, labelC = g_th->label, subC = g_th->sub;
+			}
+			c.Frame(x - 1, y - 1, tw + 2, th + 2, std::max(1, X(1)), frameC);
+			const int fac = m_filter > 0 ? m_filter : 0;
+			if (act && !acc && i == 0 && fac > 0 && !Assets::Active(fac).Empty()) c.Cover(Assets::Active(fac), x, y, tw, top);
+			else {
+				c.Fill(x, y, tw, top, topC, act ? 1.0f : 0.9f);
+				const int icon = (i == 0 && m_filter == 0) ? 9 : i;
+				const Rgb ic = empty && !act ? Mix(topC, iconC, 0.45f) : iconC;
+				DrawIcon(c, icon, float(x) + (float(tw) - is) / 2, float(y) + (float(top) - is) / 2, is, ic);
+			}
+			c.Fill(x, y + top, tw, bot, botC, act ? 1.0f : 0.92f);
 			// the count at the bottom right of the picture part
-			const std::string more = nl ? std::format(" +{}", nl) : "";
-			const std::string num = std::to_string(n);
-			const int         mw = more.empty() ? 0 : c.TextWidth(more, 11 * s);
-			const int         nx = x + tw - int(9 * s) - mw - c.TextWidth(num, 14 * s), ny = y + th - lh - int(22 * s);
-			c.Text(nx, ny, num, 14 * s, dim ? kFaint : acc ? kGreen : kAmber);
-			if (!more.empty()) c.Text(x + tw - int(9 * s) - mw, ny + int(2 * s), more, 11 * s, kFaint);
-			// the label bar
-			c.Fill(x + 1, y + th - lh, tw - 2, lh - 1, sel ? kAmber : kTileLabel, sel ? 1.0f : 0.8f);
+			if (n > 0 || nl > 0) {
+				const std::string num = nl > 0 && n == 0 ? std::format("+{}", nl) : std::to_string(n);
+				const Rgb         nc = acc ? (act ? kText : kGreen) : (act ? g_th->actIcon : g_th->icon);
+				c.Text(x + tw - X(9) - c.TextWidth(num, 12 * s), y + top - X(20), num, 12 * s, nc);
+			}
 			std::string sub = TileSub(i);
 			if (nl) sub = std::format("{} {}", nl, Tr("at the pick up location", "am Abholort"));
-			const Rgb lc = sel ? kDark : dim ? kFaint : kSoft;
-			const int ly = y + th - lh + (sub.empty() ? int(13 * s) : int(6 * s));
-			c.TextCentered(x + tw / 2, ly, TileName(i), 12 * s, lc);
-			if (!sub.empty()) {
-				const std::string fit = c.Fit(sub, 9 * s, tw - int(8 * s));
-				c.TextCentered(x + tw / 2, ly + int(17 * s), fit, 9 * s, sel ? kLabelDark : kMuted);
-			}
+			const int ly = y + top + (sub.empty() ? X(15) : X(8));
+			c.TextCentered(x + tw / 2, ly, TileName(i), 10.5f * s, labelC);
+			if (!sub.empty()) c.TextCentered(x + tw / 2, ly + X(15), c.Fit(sub, 8.5f * s, tw - X(10)), 8.5f * s, subC);
 		}
-		// two small buttons under the tiles
-		const int by = y0 + 2 * th + gap + int(12 * s), bh = int(26 * s);
-		int       bx = pad;
-		for (int b = 0; b < 2; ++b) {
-			const char* label = b == 0 ? Tr("Refresh", "Neu einlesen") : Tr("Options", "Optionen");
-			const int   bw = c.TextWidth(label, 12 * s) + int(18 * s);
-			const bool  sel = m_tile == 6 + b;
-			c.Fill(bx, by, bw, bh, kButton);
-			c.Frame(bx, by, bw, bh, std::max(1, int(s)), kButtonLine);
-			if (sel) c.Frame(bx - int(2 * s), by - int(2 * s), bw + int(4 * s), bh + int(4 * s), std::max(2, int(2 * s)), kSel);
-			c.Text(bx + int(9 * s), by + int(6 * s), label, 12 * s, kSoft);
-			bx += bw + int(10 * s);
-		}
-		std::string info = Tr("Prototype ", "Prototyp ") + d.version;
-		if (!d.fault.empty()) info += Tr(" · read error: ", " · Lesefehler: ") + d.fault;
-		c.Text(bx + int(4 * s), by + int(7 * s), c.Fit(info, 10 * s, W - pad - bx - int(4 * s)), 10 * s, kFaint);
+		if (!d.fault.empty()) c.Text(X(30), X(492), c.Fit(Tr("Read error: ", "Lesefehler: ") + d.fault, 9 * s, c.W() - X(60)), 9 * s, kFaint);
 
-		DrawFoot(c, s, d.pickupNote, m_tile >= 6 ? std::vector<std::pair<std::string, std::string>>{ { "Enter", Tr("Select", "Ausführen") } }
-		                                           : std::vector<std::pair<std::string, std::string>>{ { "↑↓←→", Tr("Select", "Wählen") }, { "Enter", Tr("Open", "Öffnen") } });
+		std::vector<std::pair<std::string, std::string>> keys{ { "↑↓←→", Tr("Select", "Wählen") } };
+		if (m_inRow && m_frow < rowN)
+			keys.push_back({ "Enter", m_filter == m_rowFactions[m_frow] ? Tr("Show all", "Alle zeigen") : Tr("Filter", "Filtern") });
+		else keys.push_back({ "Enter", Tr("Open", "Öffnen") });
+		DrawFoot(c, s, m_inRow && m_frow < rowN ? FactionName(m_rowFactions[m_frow]) : "", keys);
 	}
 
 	void Board::DrawCategory(Canvas& c, float s, const BoardData& d)
@@ -639,8 +763,21 @@ namespace MB
 			}
 			y += rh + int(10 * s);
 		}
+		c.Text(pad, y + int(4 * s), Tr("Prototype ", "Prototyp ") + d.version, 10 * s, kFaint);
 		DrawFoot(c, s, "", m_opt <= 1 ? std::vector<std::pair<std::string, std::string>>{ { "←→", Tr("Change", "Ändern") }, { Tr("Back", "Zurück"), Tr("Overview", "Übersicht") } }
 		                               : std::vector<std::pair<std::string, std::string>>{ { "Enter", Tr("Write", "Schreiben") }, { Tr("Back", "Zurück"), Tr("Overview", "Übersicht") } });
+	}
+
+	void Board::StartOpen()
+	{
+		m_anim = 1, m_animT0 = NowMs();
+	}
+
+	void Board::StartFade()
+	{
+		if (m_last.Empty()) return;
+		m_prev = m_last;
+		m_anim = 2, m_animT0 = NowMs();
 	}
 
 	Image Board::Draw(const BoardData& d, int a_w, int a_h)
@@ -649,6 +786,13 @@ namespace MB
 		const float k = float(c.H()) / 566.0f;
 		m_h = std::max(16, c.H() - int(float(std::clamp(d.bottomMargin, 0, 200)) * k));
 		const float s = std::min(float(c.W()) / 636.0f, float(c.H()) / 566.0f);
+		// a filter that has no missions any more is dropped
+		if (m_filter >= 0) {
+			bool any = false;
+			for (const auto& m : d.missions) any = any || (m.faction == m_filter && m.state != 2);
+			if (!any) m_filter = -1;
+		}
+		UseTheme(m_filter);
 		// background: dark blue with a faint 40 px grid
 		c.VGradient(0, 0, c.W(), c.H(), kBg, kBgLow);
 		const int step = std::max(8, int(40 * s));
@@ -659,10 +803,38 @@ namespace MB
 		const int top = StatusBarHeight(c.H());
 		for (int y = 0; y < c.H(); ++y)
 			if ((y + top) % 4 == 0) c.Fill(0, y, c.W(), 1, kInk, 0.025f);
+		Image bg;
+		if (m_anim == 1) bg = c.Pixels();
 		if (m_view == 1) Clamp(d);
 		if (m_view == 0) DrawHome(c, s, d);
 		else if (m_view == 2) DrawOptions(c, s, d);
 		else DrawCategory(c, s, d);
-		return c.Take();
+		Image out = c.Take();
+
+		// the animations: opening (the page rises a little and comes in) and the cross-fade (filter, page changes)
+		if (m_anim != 0) {
+			const float dur = m_anim == 1 ? 420.0f : 240.0f;
+			const float p = std::clamp(float(NowMs() - m_animT0) / dur, 0.0f, 1.0f);
+			const float e = 1.0f - (1.0f - p) * (1.0f - p) * (1.0f - p);  // ease out
+			if (p >= 1.0f) m_anim = 0, m_prev = {};
+			else if (m_anim == 1 && bg.w == out.w && bg.h == out.h) {
+				const int dy = int((1.0f - e) * 18.0f * s);
+				Image     mix = bg;
+				for (int y = 0; y < out.h; ++y) {
+					const int sy = y - dy;
+					if (sy < 0) continue;
+					for (int x = 0; x < out.w; ++x) {
+						const std::size_t o = (std::size_t(y) * std::size_t(out.w) + std::size_t(x)) * 4, i = (std::size_t(sy) * std::size_t(out.w) + std::size_t(x)) * 4;
+						for (int ch = 0; ch < 3; ++ch) mix.rgba[o + ch] = uint8_t(float(bg.rgba[o + ch]) + (float(out.rgba[i + ch]) - float(bg.rgba[o + ch])) * e);
+					}
+				}
+				out = std::move(mix);
+			} else if (m_anim == 2 && m_prev.w == out.w && m_prev.h == out.h) {
+				for (std::size_t i = 0; i < out.rgba.size(); ++i)
+					if ((i & 3) != 3) out.rgba[i] = uint8_t(float(m_prev.rgba[i]) + (float(out.rgba[i]) - float(m_prev.rgba[i])) * e);
+			}
+		}
+		m_last = out;
+		return out;
 	}
 }
