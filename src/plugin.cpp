@@ -55,7 +55,7 @@
 
 namespace
 {
-	constexpr const char* kVersion = "0.3.0";
+	constexpr const char* kVersion = "0.3.1";
 	constexpr const char* kAppId = "missionboard";
 	constexpr const char* kIniPath = "Data\\SFSE\\Plugins\\StarPhoneMissionBoard.ini";
 	constexpr const char* kPhoneIni = "Data\\SFSE\\Plugins\\PhoneTest.ini";
@@ -957,9 +957,12 @@ namespace
 		if (log != last) last = log, REX::INFO("membership:{}", log);
 	}
 
+	std::set<std::uint32_t> g_acceptedHere;  // missions taken from this board (their accept stage may be 100: DLC bounties)
+
 	int State(const Quest& q)
 	{
 		if (InLog(q)) return 1;
+		if (g_acceptedHere.count(q.id) && q.running() && q.stage >= g_config.acceptStage_) return 1;
 		if (!q.running()) return 2;
 		if (q.stage >= g_config.readyStage && q.stage < g_config.acceptStage_) {
 			if (!q.filled) return 2;
@@ -1627,6 +1630,7 @@ namespace
 		REX::INFO("accept {:08X} '{}' ({}), stage before {} running {}", q->id, q->edid, a_setStage ? "setstage" : "function", q->stage, int(q->running()));
 		g_lastAccept = q->id;
 		g_lastAcceptStage = q->stage;
+		g_acceptedHere.insert(q->id);
 		g_lastAcceptWasFunction = !a_setStage;
 		std::size_t start = 0;
 		while (start <= cmd.size()) {
