@@ -87,7 +87,7 @@ namespace MB
 		const char* FactionName(int f)
 		{
 			static const char* n[6] = { "", "United Colonies", "Freestar Collective", "Ryujin Industries", "Crimson Fleet", "Trackers Alliance" };
-			return f > 0 && f < 6 ? n[f] : (g_german ? "Allgemein" : "General");
+			return f > 0 && f < 6 ? n[f] : (g_german ? "Alle Fraktionen" : "All factions");
 		}
 
 		constexpr int kTileCat[6] = { kAll, 0, 1, 2, 3, kAccepted };
@@ -337,7 +337,7 @@ namespace MB
 						// Enter on the chosen faction takes the filter away, on another one sets it
 						const int f = m_rowFactions[m_frow];
 						StartFade();
-						m_filter = m_filter == f ? -1 : f;
+						m_filter = (f == 0 || m_filter == f) ? -1 : f;  // the globe: everything (Michael)
 					}
 					return true;
 				default: return false;  // Back leaves the app
@@ -436,9 +436,9 @@ namespace MB
 			if ((m.state == 0 || m.state == 3) && m.faction >= 0 && m.faction < 6) has[m.faction] = true;
 		std::vector<int> out;
 		for (int f : kOrder)
-			if (has[f] || f == m_filter) out.push_back(f);
+			if (has[f] || f == m_filter || f == 0) out.push_back(f);  // the globe first: all missions
 		// only missions without a faction: no row
-		if (out.size() == 1 && out[0] == 0 && m_filter < 0) out.clear();
+		if (out.size() == 1) out.clear();
 		return out;
 	}
 
@@ -522,10 +522,10 @@ namespace MB
 		for (int i = 0; i < rowN && i < 6; ++i) {
 			const int   f = m_rowFactions[i];
 			const int   fx = X(30.0f + 97.0f * float(i));
-			const float a = (m_filter >= 0 && f != m_filter) ? 0.45f : 0.96f;
+			const float a = (m_filter > 0 && f != m_filter) ? 0.45f : 0.96f;
 			if (f > 0 && !Assets::Row(f).Empty()) c.Cover(Assets::Row(f), fx, fy, fw, fh, a);
 			else {
-				// missions without a faction: the phone's amber, a globe
+				// the globe: all missions, in the phone's amber
 				c.Fill(fx, fy, fw, fh, { 16, 22, 32 }, a);
 				const float is = 50 * s;
 				DrawIcon(c, 9, float(fx) + (float(fw) - is) / 2, float(fy) + (float(fh) - X(3) - is) / 2, is, Mix({ 16, 22, 32 }, kThemes[0].accent, a));
@@ -559,7 +559,7 @@ namespace MB
 			if (!acc && i == 0 && fac > 0 && !Assets::Active(fac).Empty()) c.Cover(Assets::Active(fac), x, y, tw, top);
 			else {
 				c.Fill(x, y, tw, top, topC, act ? 1.0f : 0.9f);
-				const int icon = (i == 0 && m_filter == 0) ? 9 : i;
+				const int icon = i;
 				const Rgb ic = empty && !act ? Mix(topC, iconC, 0.45f) : iconC;
 				DrawIcon(c, icon, float(x) + (float(tw) - is) / 2, float(y) + (float(top) - is) / 2, is, ic);
 			}
@@ -580,7 +580,7 @@ namespace MB
 
 		std::vector<std::pair<std::string, std::string>> keys{ { "↑↓←→", Tr("Select", "Wählen") } };
 		if (m_inRow && m_frow < rowN)
-			keys.push_back({ "Enter", m_filter == m_rowFactions[m_frow] ? Tr("Show all", "Alle zeigen") : Tr("Filter", "Filtern") });
+			keys.push_back({ "Enter", (m_rowFactions[m_frow] == 0 || m_filter == m_rowFactions[m_frow]) ? Tr("Show all", "Alle zeigen") : Tr("Filter", "Filtern") });
 		else keys.push_back({ "Enter", Tr("Open", "Öffnen") });
 		DrawFoot(c, s, m_inRow && m_frow < rowN ? FactionName(m_rowFactions[m_frow]) : "", keys);
 	}

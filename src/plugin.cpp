@@ -55,7 +55,7 @@
 
 namespace
 {
-	constexpr const char* kVersion = "0.3.2";
+	constexpr const char* kVersion = "0.3.3";
 	constexpr const char* kAppId = "missionboard";
 	constexpr const char* kIniPath = "Data\\SFSE\\Plugins\\StarPhoneMissionBoard.ini";
 	constexpr const char* kPhoneIni = "Data\\SFSE\\Plugins\\PhoneTest.ini";
@@ -91,10 +91,13 @@ namespace
 		bool                     names = true;       // fill <Alias=...> from sqv
 		int                      bottomMargin = 0;   // [display] pixels the phone's frame covers at the bottom
 		// [factions] parts of editor IDs that give a mission its faction (lower case; the part must end there or be
-		// followed by a digit or '_'), and parts of the editor IDs of the game's factions the player must be in
-		std::vector<std::string> factionTags[6] = { {}, { "_uc" }, { "_fcr" }, { "_rir" }, { "_cfr" }, { "_ta", "sfbgs003_mb_elite" } };
-		std::vector<std::string> memberTags[6] = { {}, { "sysdef", "vanguard" }, { "freestarranger" }, { "ryujin" }, { "crimsonfleet" },
-			{ "trackersalliance" } };
+		// followed by a digit or '_'), words of the first line of its text (the game's sender line, e.g. "Tracker's
+		// Alliance Contract"), and the editor IDs of the game's factions the player must be in (none: open to all)
+		std::vector<std::string> factionTags[6] = { {}, { "_uc" }, { "_fcr" }, { "_rir" }, { "_cfr" }, { "_ta", "_elitebounty" } };
+		std::vector<std::string> senderWords[6] = { {}, { "united colonies", "sysdef", "vanguard" }, { "freestar" }, { "ryujin" },
+			{ "crimson fleet" }, { "tracker" } };
+		std::vector<std::string> memberTags[6] = { {}, { "ucsysdeffaction", "ucvanguardfaction", "playervanguardfaction" },
+			{ "freestarrangerfaction" }, { "ryujinindustriesfaction" }, { "crimefactioncrimsonfleet", "groupfactioncrimsonfleet" }, {} };
 		bool                     requireMember = true;
 	} g_config;
 
@@ -142,18 +145,24 @@ namespace
 		  << "names=1\n\n"
 		  << "[factions]\n"
 		  << "; parts of editor IDs that give a mission its faction (any case; comma separated)\n"
-		  << "faction_uc=_UC\n"
-		  << "faction_fc=_FCR\n"
-		  << "faction_ry=_RIR\n"
-		  << "faction_cf=_CFR\n"
-		  << "faction_ta=_TA, SFBGS003_MB_Elite\n"
-		  << "; 1: a faction's missions only for its members; member_xx: parts of the editor IDs of the game's factions\n"
+		  << "missions_uc=_UC\n"
+		  << "missions_fc=_FCR\n"
+		  << "missions_ry=_RIR\n"
+		  << "missions_cf=_CFR\n"
+		  << "missions_ta=_TA, _EliteBounty\n"
+		  << "; words of the first line of a mission's text (its sender) that give it a faction\n"
+		  << "sender_uc=United Colonies, SysDef, Vanguard\n"
+		  << "sender_fc=Freestar\n"
+		  << "sender_ry=Ryujin\n"
+		  << "sender_cf=Crimson Fleet\n"
+		  << "sender_ta=Tracker\n"
+		  << "; 1: a faction's missions only for its members; members_xx: editor IDs of factions (any of them; empty: open to all)\n"
 		  << "require_membership=1\n"
-		  << "member_uc=SysDef, Vanguard\n"
-		  << "member_fc=FreestarRanger\n"
-		  << "member_ry=Ryujin\n"
-		  << "member_cf=CrimsonFleet\n"
-		  << "member_ta=TrackersAlliance\n\n"
+		  << "members_uc=UCSysDefFaction, UCVanguardFaction, PlayerVanguardFaction\n"
+		  << "members_fc=FreestarRangerFaction\n"
+		  << "members_ry=RyujinIndustriesFaction\n"
+		  << "members_cf=CrimeFactionCrimsonFleet, GroupFactionCrimsonFleet\n"
+		  << "members_ta=\n\n"
 		  << "[display]\n"
 		  << "; pixels at the bottom of the board that the phone's frame covers (at 566 pixels high)\n"
 		  << "bottom_margin=0\n";
@@ -200,12 +209,13 @@ namespace
 			else if (key == "accept_stage") g_config.acceptStage_ = std::atoi(val.c_str());
 			else if (key == "names") g_config.names = std::atoi(val.c_str()) != 0;
 			else if (key == "require_membership") g_config.requireMember = std::atoi(val.c_str()) != 0;
-			else if (key.rfind("faction_", 0) == 0 || key.rfind("member_", 0) == 0) {
+			else if (key.rfind("missions_", 0) == 0 || key.rfind("members_", 0) == 0 || key.rfind("sender_", 0) == 0) {
+				// (0.3.2 and before: faction_xx / member_xx, with other meanings; no longer read)
 				static const char* kIds[6] = { "", "uc", "fc", "ry", "cf", "ta" };
-				const bool        member = key[0] == 'm';
-				const std::string id = key.substr(member ? 7 : 8);
+				const auto        us = key.find('_');
+				const std::string kind = key.substr(0, us), id = key.substr(us + 1);
 				for (int i = 1; i < 6; ++i)
-					if (id == kIds[i]) list(member ? g_config.memberTags[i] : g_config.factionTags[i]);
+					if (id == kIds[i]) list(kind == "members" ? g_config.memberTags[i] : kind == "sender" ? g_config.senderWords[i] : g_config.factionTags[i]);
 			}
 			else if (key == "bottom_margin") g_config.bottomMargin = std::clamp(std::atoi(val.c_str()), 0, 200);
 		}
@@ -894,21 +904,30 @@ namespace
 	// to pick up, but the player is not at a pickup place
 	// ---- factions: from the mission's editor ID; the player's membership from the game's factions ----
 
-	int FactionOf(const std::string& a_edid)
+	std::string GameText(const Quest& q);
+
+	int FactionOf(const Quest& q)
 	{
-		const auto l = Lower(a_edid);
+		const auto l = Lower(q.edid);
 		for (int f = 1; f < 6; ++f)
 			for (const auto& tag : g_config.factionTags[f])
 				for (std::size_t p = l.find(tag); p != std::string::npos; p = l.find(tag, p + 1)) {
 					const std::size_t e = p + tag.size();
 					if (e >= l.size() || l[e] == '_' || std::isdigit(static_cast<unsigned char>(l[e]))) return f;
 				}
+		// the first line of the mission's text names its sender ("Tracker's Alliance Contract", "United Colonies SysDef")
+		const auto text = GameText(q);
+		const auto line = Lower(text.substr(0, text.find('\n')));
+		if (line.size() < text.size() && line.size() <= 60)
+			for (int f = 1; f < 6; ++f)
+				for (const auto& w : g_config.senderWords[f])
+					if (line.find(w) != std::string::npos) return f;
 		return 0;
 	}
 
 	bool g_member[6] = { true, true, true, true, true, true };
 
-	// once per refresh: is the player in a faction whose editor ID has one of the member tags?
+	// once per refresh: is the player in one of the factions named for each (by editor ID)?
 	void ReadMembership()
 	{
 		static std::vector<std::pair<std::string, RE::TESFaction*>> factions;  // the game's factions (read once)
@@ -925,7 +944,7 @@ namespace
 				const auto l = Lower(ed);
 				bool       wanted = false;
 				for (int f = 1; f < 6; ++f)
-					for (const auto& tag : g_config.memberTags[f]) wanted = wanted || l.find(tag) != std::string::npos;
+					for (const auto& tag : g_config.memberTags[f]) wanted = wanted || l == tag;
 				if (!wanted) continue;
 				auto* form = RE::TESForm::LookupByID(id);
 				if (form && form->GetFormType() == RE::FormType::kFACT) factions.emplace_back(l, static_cast<RE::TESFaction*>(form));
@@ -943,7 +962,7 @@ namespace
 			bool in = false;
 			std::string names;
 			for (const auto& [ed, form] : factions) {
-				if (std::none_of(g_config.memberTags[f].begin(), g_config.memberTags[f].end(), [&](const std::string& tag) { return ed.find(tag) != std::string::npos; })) continue;
+				if (std::none_of(g_config.memberTags[f].begin(), g_config.memberTags[f].end(), [&](const std::string& tag) { return ed == tag; })) continue;
 				++known;
 				bool yes = false;
 				auto ask = [&]() { yes = player->IsInFaction(form); };
@@ -966,7 +985,7 @@ namespace
 		if (!q.running()) return 2;
 		if (q.stage >= g_config.readyStage && q.stage < g_config.acceptStage_) {
 			if (!q.filled) return 2;
-			if (!g_member[FactionOf(q.edid)]) return 2;  // a faction's mission for its members only
+			if (!g_member[FactionOf(q)]) return 2;  // a faction's mission for its members only
 			const auto kw = PickupKeyword(q);
 			return !kw.empty() && !g_placeKeywords.count(kw) ? 3 : 0;  // 3: on the board, but only to be taken at a pickup place
 		}
@@ -1496,7 +1515,7 @@ namespace
 			m.title = FilledTitle(q, &m.details);
 			m.kind = Kind(q.edid);
 			m.edid = q.edid;
-			m.faction = FactionOf(q.edid);
+			m.faction = FactionOf(q);
 			m.category = Category(q);
 			m.state = st;
 			m.stage = q.stage;

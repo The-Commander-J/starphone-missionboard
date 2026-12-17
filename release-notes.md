@@ -1,4 +1,10 @@
-StarPhone Mission Board 0.3.2 (Prototyp): das Mission Board auf dem StarPhone Pro Max, mit Fraktionen nach Michaels Entwurf (Layout.psd).
+StarPhone Mission Board 0.3.3 (Prototyp): das Mission Board auf dem StarPhone Pro Max, mit Fraktionen nach Michaels Entwurf (Layout.psd).
+
+- Die Weltkugel-Kachel zeigt alle Missionen aller Fraktionen (vorher nur die ohne Fraktion, was wie die ungefilterte Übersicht aussah)
+- Fraktion auch aus der Absenderzeile des Missionstextes: "Tracker's Alliance Contract" kommt zur Trackers Alliance, "United Colonies SysDef" zu UC
+- Elite-Kopfgelder der Trackers Alliance werden wieder erkannt (das Kürzel im Namen griff nicht)
+- Mitgliedschaft nur über die Hauptfraktionen (z. B. UCVanguardFaction, RyujinIndustriesFaction), nicht mehr über jede Fraktion mit ähnlichem Namen; Trackers-Alliance-Aufträge sind für alle offen
+- INI: die Schlüssel heißen jetzt missions_xx, sender_xx und members_xx; alte faction_/member_-Einträge werden ignoriert
 
 - Bei gewählter Fraktion zeigt die ALLE-Kachel immer das Fraktionslogo, nicht nur unter dem Cursor
 - Mitgliedsprüfung liest die Fraktionen aus Starfield.esm (0.3.1 fand im Speicher keine und zeigte deshalb alles); im Log stehen die Zeilen "factions:" und "membership:"

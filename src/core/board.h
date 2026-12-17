@@ -92,7 +92,7 @@ namespace MB
 		bool             Shown(const Mission& m) const { return m_filter < 0 || m.faction == m_filter; }
 
 		int m_h = 0;         // height in use (the picture minus the bottom margin)
-		int m_filter = -1;   // the faction filter (-1 none, 0 missions without a faction, 1.. a faction)
+		int m_filter = -1;   // the faction filter (-1 none: the globe, 1.. a faction)
 		bool m_inRow = false;  // start: the cursor is in the faction row
 		int  m_frow = 0;       // its place in the row
 		int  m_rowN = 0;       // tiles in the row at the last Draw
