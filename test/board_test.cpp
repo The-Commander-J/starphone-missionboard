@@ -102,8 +102,8 @@ int main(int argc, char** argv)
 	}
 	Board f;
 	Shot(f, fd, 636, 566, dir + "/12-fraktionen.png");
-	const char* names[] = { "alle", "constellation", "uc", "fc", "ryujin", "ta", "cf" };
-	for (int i = 0; i < 7; ++i) {
+	const char* names[] = { "constellation", "uc", "fc", "ryujin", "ta", "cf" };
+	for (int i = 0; i < 6; ++i) {
 		Board g;
 		g.Draw(fd, 636, 566);  // the row is known after a picture
 		g.Key(1, a);  // into the row
@@ -114,7 +114,7 @@ int main(int argc, char** argv)
 	// a list under the UC filter
 	Board u;
 	u.Draw(fd, 636, 566);
-	u.Key(1, a), u.Key(4, a), u.Key(4, a), u.Key(5, a), u.Key(2, a), u.Key(4, a), u.Key(5, a);
+	u.Key(1, a), u.Key(4, a), u.Key(5, a), u.Key(2, a), u.Key(4, a), u.Key(5, a);
 	Shot(u, fd, 636, 566, dir + "/14-uc-kampf.png");
 	Board r;
 	r.Draw(fd, 636, 566);

@@ -1,5 +1,13 @@
-StarPhone Mission Board 0.3.4 (Prototyp): das Mission Board auf dem StarPhone Pro Max, mit Fraktionen nach Michaels Entwurf (Layout.psd).
+StarPhone Mission Board 0.3.5 (Prototyp): das Mission Board auf dem StarPhone Pro Max, mit Fraktionen nach Michaels Entwurf (Layout.psd).
 
+- Keine Kachel "Alle" mehr in der Fraktionsreihe: ungefiltert ist der Start, eine Fraktion filtert, dieselbe noch einmal hebt den Filter auf
+- Fraktionskacheln in Originalgröße (kleiner nur, wenn alle sechs zugleich da wären)
+- Ausgefilterte Fraktionen halb durchsichtig und entsättigt
+- Leere Missionskacheln grau
+- Constellation-Kachel nach Michaels Bild: weißes Logo auf Nachtblau
+- "1 nur am Abholort"
+
+Davor 0.3.4:
 - Constellation als eigene Fraktion: alle Vermessungsmissionen (MB_SurveyPlanet, MB_SurveyTrait), mit dem Logo aus dem Entwurf und eigenem Thema in Nachtblau und Gold; für alle offen
 - Bei sieben Fraktionen werden die Kacheln der Reihe etwas kleiner, damit sie passen
 

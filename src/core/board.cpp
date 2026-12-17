@@ -340,7 +340,7 @@ namespace MB
 						// Enter on the chosen faction takes the filter away, on another one sets it
 						const int f = m_rowFactions[m_frow];
 						StartFade();
-						m_filter = (f == 0 || m_filter == f) ? -1 : f;  // the globe: everything (Michael)
+						m_filter = m_filter == f ? -1 : f;
 					}
 					return true;
 				default: return false;  // Back leaves the app
@@ -432,16 +432,16 @@ namespace MB
 
 	std::vector<int> Board::Factions(const BoardData& d) const
 	{
-		// the design's order: all, Constellation, UC, Freestar, Ryujin, Trackers Alliance, Crimson Fleet
-		static constexpr int kOrder[7] = { 0, 6, 1, 2, 3, 5, 4 };
+		// the design's order: Constellation, UC, Freestar, Ryujin, Trackers Alliance, Crimson Fleet (no tile for "all":
+		// unfiltered is the start, a faction filters, the same one again takes the filter away; Michael)
+		static constexpr int kOrder[6] = { 6, 1, 2, 3, 5, 4 };
 		bool has[7] = {};
 		for (const auto& m : d.missions)
 			if ((m.state == 0 || m.state == 3) && m.faction >= 0 && m.faction < 7) has[m.faction] = true;
 		std::vector<int> out;
 		for (int f : kOrder)
-			if (has[f] || f == m_filter || f == 0) out.push_back(f);  // the globe first: all missions
+			if (has[f] || f == m_filter) out.push_back(f);
 		// only missions without a faction: no row
-		if (out.size() == 1) out.clear();
 		return out;
 	}
 
@@ -521,14 +521,16 @@ namespace MB
 		const int rowN = int(m_rowFactions.size());
 		if (rowN == 0) m_inRow = false;
 		m_frow = std::clamp(m_frow, 0, std::max(0, rowN - 1));
-		// seven tiles do not fit at the design's size: then a little smaller
-		const float k = std::min(1.0f, 582.0f / (97.0f * float(std::max(1, rowN))));
+		// the design's size; only if all six are there at once a little smaller
+		const float k = std::min(1.0f, 582.0f / (97.0f * float(std::max(1, rowN)) - 8.0f));
 		const int   fy = X(78), fh = X(93.0f * k), fw = X(89.0f * k);
 		for (int i = 0; i < rowN && i < 7; ++i) {
 			const int   f = m_rowFactions[i];
 			const int   fx = X(30.0f + 97.0f * k * float(i));
-			const float a = (m_filter > 0 && f != m_filter) ? 0.45f : 0.96f;
-			if (f > 0 && !Assets::Row(f).Empty()) c.Cover(Assets::Row(f), fx, fy, fw, fh, a);
+			// filtered out: half transparent and less colourful
+			const bool  off = m_filter > 0 && f != m_filter;
+			const float a = off ? 0.5f : 0.96f;
+			if (f > 0 && !Assets::Row(f).Empty()) c.Cover(Assets::Row(f), fx, fy, fw, fh, a, off ? 0.3f : 1.0f);
 			else {
 				// the globe: all missions, in the phone's amber
 				c.Fill(fx, fy, fw, fh, { 16, 22, 32 }, a);
@@ -558,6 +560,12 @@ namespace MB
 			} else {
 				topC = g_th->inTop, botC = g_th->inBot, frameC = g_th->frame, iconC = g_th->icon, labelC = g_th->label, subC = g_th->sub;
 			}
+			if (empty && !acc) {
+				// nothing in it: grey (Michael)
+				topC = act ? Rgb{ 52, 56, 62 } : Rgb{ 20, 23, 28 }, botC = act ? Rgb{ 120, 124, 130 } : Rgb{ 30, 33, 39 };
+				frameC = act ? Rgb{ 140, 144, 150 } : Rgb{ 64, 68, 75 }, iconC = act ? Rgb{ 170, 174, 180 } : Rgb{ 84, 88, 95 };
+				labelC = act ? Rgb{ 20, 22, 26 } : Rgb{ 104, 108, 115 }, subC = act ? Rgb{ 40, 42, 46 } : Rgb{ 84, 88, 95 };
+			}
 			c.Frame(x - 1, y - 1, tw + 2, th + 2, std::max(1, X(1)), frameC);
 			const int fac = m_filter > 0 ? m_filter : 0;
 			// a faction chosen: its picture on the "all" tile, selected or not (Michael)
@@ -565,7 +573,7 @@ namespace MB
 			else {
 				c.Fill(x, y, tw, top, topC, act ? 1.0f : 0.9f);
 				const int icon = i;
-				const Rgb ic = empty && !act ? Mix(topC, iconC, 0.45f) : iconC;
+				const Rgb ic = iconC;
 				DrawIcon(c, icon, float(x) + (float(tw) - is) / 2, float(y) + (float(top) - is) / 2, is, ic);
 			}
 			c.Fill(x, y + top, tw, bot, botC, act ? 1.0f : 0.92f);
@@ -576,7 +584,7 @@ namespace MB
 				c.Text(x + tw - X(9) - c.TextWidth(num, 12 * s), y + top - X(20), num, 12 * s, nc);
 			}
 			std::string sub = TileSub(i);
-			if (nl) sub = std::format("{} {}", nl, Tr("at the pick up location", "am Abholort"));
+			if (nl) sub = std::format("{} {}", nl, Tr("only at the pick up location", "nur am Abholort"));
 			const int ly = y + top + (sub.empty() ? X(15) : X(8));
 			c.TextCentered(x + tw / 2, ly, TileName(i), 10.5f * s, labelC);
 			if (!sub.empty()) c.TextCentered(x + tw / 2, ly + X(15), c.Fit(sub, 8.5f * s, tw - X(10)), 8.5f * s, subC);

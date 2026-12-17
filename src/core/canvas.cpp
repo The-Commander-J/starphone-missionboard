@@ -170,7 +170,7 @@ namespace MB
 		Fill(x + w - t, y + t, t, h - 2 * t, c);
 	}
 
-	void Canvas::Cover(const Image& im, int x, int y, int w, int h, float a_alpha)
+	void Canvas::Cover(const Image& im, int x, int y, int w, int h, float a_alpha, float a_color)
 	{
 		if (im.Empty() || w <= 0 || h <= 0) return;
 		// scale to cover the box, centred
@@ -190,6 +190,10 @@ namespace MB
 					const float top = px(x0, y0, c) * (1 - fx) + px(x1, y0, c) * fx;
 					const float bot = px(x0, y1, c) * (1 - fx) + px(x1, y1, c) * fx;
 					out[c] = uint8_t(std::clamp(top * (1 - fy) + bot * fy, 0.0f, 255.0f));
+				}
+				if (a_color < 1.0f) {
+					const float g = 0.3f * out[0] + 0.59f * out[1] + 0.11f * out[2];
+					for (int c = 0; c < 3; ++c) out[c] = uint8_t(std::clamp(g + (float(out[c]) - g) * a_color, 0.0f, 255.0f));
 				}
 				Blend(x + i, y + j, { out[0], out[1], out[2] }, float(out[3]) / 255.0f * a_alpha);  // PNGs may be transparent
 			}
