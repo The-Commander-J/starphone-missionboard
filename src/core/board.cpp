@@ -555,7 +555,8 @@ namespace MB
 			}
 			c.Frame(x - 1, y - 1, tw + 2, th + 2, std::max(1, X(1)), frameC);
 			const int fac = m_filter > 0 ? m_filter : 0;
-			if (act && !acc && i == 0 && fac > 0 && !Assets::Active(fac).Empty()) c.Cover(Assets::Active(fac), x, y, tw, top);
+			// a faction chosen: its picture on the "all" tile, selected or not (Michael)
+			if (!acc && i == 0 && fac > 0 && !Assets::Active(fac).Empty()) c.Cover(Assets::Active(fac), x, y, tw, top);
 			else {
 				c.Fill(x, y, tw, top, topC, act ? 1.0f : 0.9f);
 				const int icon = (i == 0 && m_filter == 0) ? 9 : i;

@@ -1,4 +1,7 @@
-StarPhone Mission Board 0.3.1 (Prototyp): das Mission Board auf dem StarPhone Pro Max, mit Fraktionen nach Michaels Entwurf (Layout.psd).
+StarPhone Mission Board 0.3.2 (Prototyp): das Mission Board auf dem StarPhone Pro Max, mit Fraktionen nach Michaels Entwurf (Layout.psd).
+
+- Bei gewählter Fraktion zeigt die ALLE-Kachel immer das Fraktionslogo, nicht nur unter dem Cursor
+- Mitgliedsprüfung liest die Fraktionen aus Starfield.esm (0.3.1 fand im Speicher keine und zeigte deshalb alles); im Log stehen die Zeilen "factions:" und "membership:"
 
 - Elite-Kopfgelder der Trackers Alliance (Annahme-Stufe 100) gelten nach dem Annehmen als angenommen; vorher meldete die App „Nicht angenommen“
 - Fraktionsreihe über den Kacheln: Allgemein, UC (mit SysDef und Vanguard), Freestar, Ryujin, Trackers Alliance, Crimson Fleet; nur Fraktionen mit Missionen, links ausgerichtet

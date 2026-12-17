@@ -55,7 +55,7 @@
 
 namespace
 {
-	constexpr const char* kVersion = "0.3.1";
+	constexpr const char* kVersion = "0.3.2";
 	constexpr const char* kAppId = "missionboard";
 	constexpr const char* kIniPath = "Data\\SFSE\\Plugins\\StarPhoneMissionBoard.ini";
 	constexpr const char* kPhoneIni = "Data\\SFSE\\Plugins\\PhoneTest.ini";
@@ -912,27 +912,27 @@ namespace
 	void ReadMembership()
 	{
 		static std::vector<std::pair<std::string, RE::TESFaction*>> factions;  // the game's factions (read once)
-		if (factions.empty()) {
-			if (auto* map = *reinterpret_cast<std::uint8_t**>(kAllForms.address())) {
-				auto* lock = reinterpret_cast<RE::BSReadWriteLock*>(map + 0x30);
-				lock->LockRead();
-				const auto* entries = *reinterpret_cast<const std::uint8_t* const*>(map + 0x10);
-				const auto  capacity = std::min<std::uint64_t>(*reinterpret_cast<const std::uint64_t*>(map + 0x18), 1ull << 26);
-				auto        walk = [&]() {
-                    for (std::uint64_t i = 0; entries && i < capacity; ++i) {
-                        const auto* e = entries + i * 0x18;
-                        if (*reinterpret_cast<const std::int32_t*>(e + 0x10) == -1) continue;
-                        auto* form = *reinterpret_cast<RE::TESForm* const*>(e + 8);
-                        if (!form || *reinterpret_cast<const std::uint32_t*>(e) != form->GetFormID()) continue;
-                        if (form->GetFormType() != RE::FormType::kFACT) continue;
-                        const char* ed = form->GetFormEditorID();
-                        if (ed && *ed) factions.emplace_back(Lower(ed), static_cast<RE::TESFaction*>(form));
-                    }
-				};
-				Guard("form table (factions)", walk);
-				lock->UnlockRead();
+		static bool read = false;
+		if (!read) {
+			read = true;
+			// the game keeps no editor IDs of factions in memory: they come from Starfield.esm (form ID -> editor ID)
+			std::map<std::uint32_t, std::string> ids;
+			std::string                          log;
+			MB::ReadEditorIds("Data\\Starfield.esm", "FACT", ids, log);
+			while (!log.empty() && log.back() == '\n') log.pop_back();
+			REX::INFO("factions: {}", log);
+			for (const auto& [id, ed] : ids) {
+				const auto l = Lower(ed);
+				bool       wanted = false;
+				for (int f = 1; f < 6; ++f)
+					for (const auto& tag : g_config.memberTags[f]) wanted = wanted || l.find(tag) != std::string::npos;
+				if (!wanted) continue;
+				auto* form = RE::TESForm::LookupByID(id);
+				if (form && form->GetFormType() == RE::FormType::kFACT) factions.emplace_back(l, static_cast<RE::TESFaction*>(form));
 			}
-			REX::INFO("factions: {} in the game", factions.size());
+			std::string names;
+			for (const auto& [ed, form] : factions) names += " " + ed;
+			REX::INFO("factions: {} to ask:{}", factions.size(), names);
 		}
 		auto* player = RE::PlayerCharacter::GetSingleton();
 		if (!player) return;

@@ -332,3 +332,70 @@ namespace MB
 		return false;
 	}
 }
+
+namespace MB
+{
+	namespace
+	{
+		void EdidRecords(const std::uint8_t* d, std::size_t n, const char a_type[4], std::map<std::uint32_t, std::string>& a_out)
+		{
+			std::size_t pos = 0;
+			while (pos + 24 <= n) {
+				const std::uint8_t* h = d + pos;
+				const std::size_t   size = U32(h + 4);
+				if (Is(h, "GRUP")) {
+					if (size < 24 || pos + size > n) break;
+					EdidRecords(h + 24, size - 24, a_type, a_out);
+					pos += size;
+					continue;
+				}
+				const std::uint32_t flags = U32(h + 8), id = U32(h + 12);
+				if (pos + 24 + size > n) break;
+				if (std::memcmp(h, a_type, 4) == 0) {
+					const std::uint8_t*       data = h + 24;
+					std::size_t               len = size;
+					std::vector<std::uint8_t> plain;
+					bool                      ok = true;
+					if (flags & 0x00040000) {
+						ok = size >= 4 && Inflate(data + 4, size - 4, U32(data), plain);
+						data = plain.data(), len = plain.size();
+					}
+					if (ok && len >= 6 && Is(data, "EDID")) {
+						const std::size_t es = std::min<std::size_t>(U16(data + 4), len - 6);
+						a_out[id & 0x00FFFFFF] = std::string(reinterpret_cast<const char*>(data + 6), strnlen(reinterpret_cast<const char*>(data + 6), es));
+					}
+				}
+				pos += 24 + size;
+			}
+		}
+	}
+
+	bool ReadEditorIds(const std::string& a_esm, const char a_type[4], std::map<std::uint32_t, std::string>& a_out, std::string& a_log)
+	{
+		std::ifstream f(PathFromUtf8(a_esm), std::ios::binary);
+		if (!f) {
+			a_log += std::format("{}: cannot open\n", a_esm);
+			return false;
+		}
+		f.seekg(0, std::ios::end);
+		const std::uint64_t       end = static_cast<std::uint64_t>(f.tellg());
+		std::vector<std::uint8_t> h;
+		if (!ReadAt(f, 0, 24, h) || !Is(h.data(), "TES4")) return false;
+		std::uint64_t pos = 24 + U32(h.data() + 4);
+		while (pos + 24 <= end) {
+			if (!ReadAt(f, pos, 24, h) || !Is(h.data(), "GRUP")) break;
+			const std::uint64_t size = U32(h.data() + 4);
+			if (size < 24) break;
+			if (std::memcmp(h.data() + 8, a_type, 4) == 0) {
+				std::vector<std::uint8_t> g;
+				if (!ReadAt(f, pos + 24, std::size_t(size - 24), g)) break;
+				EdidRecords(g.data(), g.size(), a_type, a_out);
+				a_log += std::format("{}: {} {} records\n", a_esm, a_out.size(), std::string(a_type, 4));
+				return true;
+			}
+			pos += size;
+		}
+		a_log += std::format("{}: no {} group\n", a_esm, std::string(a_type, 4));
+		return false;
+	}
+}

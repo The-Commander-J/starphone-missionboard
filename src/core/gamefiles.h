@@ -35,6 +35,9 @@ namespace MB
 	};
 	bool ReadStars(const std::string& a_esm, std::map<std::uint32_t, StarPos>& a_out, std::string& a_log);
 
+	// the editor IDs of all records of one type (e.g. "FACT"): form ID (lower 24 bits) -> editor ID
+	bool ReadEditorIds(const std::string& a_esm, const char a_type[4], std::map<std::uint32_t, std::string>& a_out, std::string& a_log);
+
 	class StringTables
 	{
 	public:
