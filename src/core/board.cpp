@@ -36,7 +36,7 @@ namespace MB
 			Rgb actIcon;  // its icon
 			Rgb globe;
 		};
-		constexpr Theme kThemes[6] = {
+		constexpr Theme kThemes[7] = {
 			// no faction: the phone's amber
 			{ { 224, 162, 58 }, { 116, 66, 0 }, { 224, 162, 58 }, { 224, 162, 58 }, { 71, 41, 0 }, { 116, 66, 0 }, { 210, 150, 50 }, { 160, 108, 30 },
 				{ 204, 127, 0 }, { 224, 162, 58 }, { 20, 16, 10 }, { 20, 16, 10 }, { 224, 162, 58 } },
@@ -55,6 +55,9 @@ namespace MB
 			// Trackers Alliance
 			{ { 126, 168, 212 }, { 62, 92, 130 }, { 110, 150, 192 }, { 140, 180, 222 }, { 12, 22, 36 }, { 26, 44, 68 }, { 130, 170, 212 }, { 100, 132, 168 },
 				{ 40, 60, 90 }, { 96, 136, 182 }, { 12, 20, 32 }, { 240, 244, 248 }, { 110, 150, 192 } },
+			// Constellation: night blue and the gold of its line (Layout.psd)
+			{ { 216, 171, 97 }, { 96, 78, 50 }, { 150, 132, 96 }, { 210, 176, 112 }, { 12, 25, 43 }, { 26, 42, 70 }, { 216, 171, 97 }, { 168, 138, 92 },
+				{ 44, 68, 110 }, { 216, 171, 97 }, { 14, 20, 34 }, { 244, 236, 220 }, { 200, 160, 90 } },
 		};
 		const Theme* g_th = &kThemes[0];
 		bool         g_german = false;
@@ -70,7 +73,7 @@ namespace MB
 
 		void UseTheme(int a_faction)
 		{
-			g_th = &kThemes[a_faction >= 0 && a_faction < 6 ? a_faction : 0];
+			g_th = &kThemes[a_faction >= 0 && a_faction < 7 ? a_faction : 0];
 			kAmber = g_th->accent;
 			kRule = a_faction < 0 ? Rgb{ 116, 66, 0 } : g_th->rule;
 			kTile = Mix(kBg, g_th->inTop, 0.45f);
@@ -86,8 +89,8 @@ namespace MB
 
 		const char* FactionName(int f)
 		{
-			static const char* n[6] = { "", "United Colonies", "Freestar Collective", "Ryujin Industries", "Crimson Fleet", "Trackers Alliance" };
-			return f > 0 && f < 6 ? n[f] : (g_german ? "Alle Fraktionen" : "All factions");
+			static const char* n[7] = { "", "United Colonies", "Freestar Collective", "Ryujin Industries", "Crimson Fleet", "Trackers Alliance", "Constellation" };
+			return f > 0 && f < 7 ? n[f] : (g_german ? "Alle Fraktionen" : "All factions");
 		}
 
 		constexpr int kTileCat[6] = { kAll, 0, 1, 2, 3, kAccepted };
@@ -429,11 +432,11 @@ namespace MB
 
 	std::vector<int> Board::Factions(const BoardData& d) const
 	{
-		// the design's order: general, UC, Freestar, Ryujin, Trackers Alliance, Crimson Fleet
-		static constexpr int kOrder[6] = { 0, 1, 2, 3, 5, 4 };
-		bool has[6] = {};
+		// the design's order: all, Constellation, UC, Freestar, Ryujin, Trackers Alliance, Crimson Fleet
+		static constexpr int kOrder[7] = { 0, 6, 1, 2, 3, 5, 4 };
+		bool has[7] = {};
 		for (const auto& m : d.missions)
-			if ((m.state == 0 || m.state == 3) && m.faction >= 0 && m.faction < 6) has[m.faction] = true;
+			if ((m.state == 0 || m.state == 3) && m.faction >= 0 && m.faction < 7) has[m.faction] = true;
 		std::vector<int> out;
 		for (int f : kOrder)
 			if (has[f] || f == m_filter || f == 0) out.push_back(f);  // the globe first: all missions
@@ -518,10 +521,12 @@ namespace MB
 		const int rowN = int(m_rowFactions.size());
 		if (rowN == 0) m_inRow = false;
 		m_frow = std::clamp(m_frow, 0, std::max(0, rowN - 1));
-		const int fy = X(78), fh = X(93), fw = X(89);
-		for (int i = 0; i < rowN && i < 6; ++i) {
+		// seven tiles do not fit at the design's size: then a little smaller
+		const float k = std::min(1.0f, 582.0f / (97.0f * float(std::max(1, rowN))));
+		const int   fy = X(78), fh = X(93.0f * k), fw = X(89.0f * k);
+		for (int i = 0; i < rowN && i < 7; ++i) {
 			const int   f = m_rowFactions[i];
-			const int   fx = X(30.0f + 97.0f * float(i));
+			const int   fx = X(30.0f + 97.0f * k * float(i));
 			const float a = (m_filter > 0 && f != m_filter) ? 0.45f : 0.96f;
 			if (f > 0 && !Assets::Row(f).Empty()) c.Cover(Assets::Row(f), fx, fy, fw, fh, a);
 			else {

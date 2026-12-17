@@ -92,7 +92,7 @@ int main(int argc, char** argv)
 	// factions: UC, Freestar, Ryujin, Crimson Fleet, Trackers Alliance and missions without one
 	BoardData fd = d;
 	fd.time = "18:46 UTC";
-	const int fac[] = { 1, 2, 1, 0, 0, 0, 0, 0, 3, 4, 5 };
+	const int fac[] = { 1, 2, 1, 6, 6, 0, 0, 0, 3, 4, 5 };
 	for (std::size_t i = 0; i < fd.missions.size() && i < 11; ++i) fd.missions[i].faction = fac[i];
 	{
 		Mission m;
@@ -102,8 +102,8 @@ int main(int argc, char** argv)
 	}
 	Board f;
 	Shot(f, fd, 636, 566, dir + "/12-fraktionen.png");
-	const char* names[] = { "allgemein", "uc", "fc", "ryujin", "ta", "cf" };
-	for (int i = 0; i < 6; ++i) {
+	const char* names[] = { "alle", "constellation", "uc", "fc", "ryujin", "ta", "cf" };
+	for (int i = 0; i < 7; ++i) {
 		Board g;
 		g.Draw(fd, 636, 566);  // the row is known after a picture
 		g.Key(1, a);  // into the row
@@ -114,11 +114,11 @@ int main(int argc, char** argv)
 	// a list under the UC filter
 	Board u;
 	u.Draw(fd, 636, 566);
-	u.Key(1, a), u.Key(4, a), u.Key(5, a), u.Key(2, a), u.Key(4, a), u.Key(5, a);
+	u.Key(1, a), u.Key(4, a), u.Key(4, a), u.Key(5, a), u.Key(2, a), u.Key(4, a), u.Key(5, a);
 	Shot(u, fd, 636, 566, dir + "/14-uc-kampf.png");
 	Board r;
 	r.Draw(fd, 636, 566);
-	r.Key(1, a), r.Key(4, a), r.Key(4, a), r.Key(4, a), r.Key(5, a), r.Key(1, a);
+	r.Key(1, a), r.Key(4, a), r.Key(4, a), r.Key(4, a), r.Key(4, a), r.Key(5, a), r.Key(1, a);
 	Shot(r, fd, 636, 566, dir + "/15-cursor-reihe.png");
 	return 0;
 }

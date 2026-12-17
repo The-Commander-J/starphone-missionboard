@@ -21,7 +21,7 @@ namespace MB
 		int         stage = 0;
 		std::string description;  // a short text under the title
 		std::vector<std::pair<std::string, std::string>> details;  // label, value: shown first in the panel
-		int         faction = 0;  // 0 none, 1 UC (SysDef, Vanguard), 2 Freestar, 3 Ryujin, 4 Crimson Fleet, 5 Trackers Alliance
+		int         faction = 0;  // 0 none, 1 UC (SysDef, Vanguard), 2 Freestar, 3 Ryujin, 4 Crimson Fleet, 5 Trackers Alliance, 6 Constellation
 		std::string pickup;  // state 3: the nearest pick up location ("Akila City"); also the first detail row
 	};
 

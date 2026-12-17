@@ -31,7 +31,7 @@ namespace MB::Assets
 
 		struct Set
 		{
-			Image row[6], act[6];
+			Image row[7], act[7];
 		};
 
 		const Set& Get()
@@ -44,11 +44,12 @@ namespace MB::Assets
 				s.row[3] = Decode(row_RY, sizeof(row_RY)), s.act[3] = Decode(act_RY, sizeof(act_RY));
 				s.row[4] = Decode(row_CF, sizeof(row_CF)), s.act[4] = Decode(act_CF, sizeof(act_CF));
 				s.row[5] = Decode(row_TA, sizeof(row_TA)), s.act[5] = Decode(act_TA, sizeof(act_TA));
+				s.row[6] = Decode(row_CO, sizeof(row_CO)), s.act[6] = Decode(act_CO, sizeof(act_CO));
 			});
 			return s;
 		}
 	}
 
-	const Image& Row(int a_faction) { return Get().row[a_faction >= 0 && a_faction < 6 ? a_faction : 0]; }
-	const Image& Active(int a_faction) { return Get().act[a_faction >= 0 && a_faction < 6 ? a_faction : 0]; }
+	const Image& Row(int a_faction) { return Get().row[a_faction >= 0 && a_faction < 7 ? a_faction : 0]; }
+	const Image& Active(int a_faction) { return Get().act[a_faction >= 0 && a_faction < 7 ? a_faction : 0]; }
 }

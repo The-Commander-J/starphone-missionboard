@@ -1,5 +1,9 @@
-StarPhone Mission Board 0.3.3 (Prototyp): das Mission Board auf dem StarPhone Pro Max, mit Fraktionen nach Michaels Entwurf (Layout.psd).
+StarPhone Mission Board 0.3.4 (Prototyp): das Mission Board auf dem StarPhone Pro Max, mit Fraktionen nach Michaels Entwurf (Layout.psd).
 
+- Constellation als eigene Fraktion: alle Vermessungsmissionen (MB_SurveyPlanet, MB_SurveyTrait), mit dem Logo aus dem Entwurf und eigenem Thema in Nachtblau und Gold; für alle offen
+- Bei sieben Fraktionen werden die Kacheln der Reihe etwas kleiner, damit sie passen
+
+Davor 0.3.3:
 - Die Weltkugel-Kachel zeigt alle Missionen aller Fraktionen (vorher nur die ohne Fraktion, was wie die ungefilterte Übersicht aussah)
 - Fraktion auch aus der Absenderzeile des Missionstextes: "Tracker's Alliance Contract" kommt zur Trackers Alliance, "United Colonies SysDef" zu UC
 - Elite-Kopfgelder der Trackers Alliance werden wieder erkannt (das Kürzel im Namen griff nicht)
