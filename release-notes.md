@@ -1,5 +1,8 @@
-StarPhone Mission Board 0.3.8 (Prototyp): das Mission Board auf dem StarPhone Pro Max, mit Fraktionen nach Michaels Entwurf (Layout.psd).
+StarPhone Mission Board 0.3.9 (Prototyp): das Mission Board auf dem StarPhone Pro Max, mit Fraktionen nach Michaels Entwurf (Layout.psd).
 
+- Mitglied einer Fraktion nur, wenn das Spiel es sagt und ihre Questreihe begonnen hat (UC01, FC01, RI01, CF01; INI: questline_xx). Das Spiel nimmt den Spieler auch aus anderen Gründen in Fraktionen auf (Ryujin ohne Questreihe)
+
+Davor 0.3.8:
 - Diagnose im Log: Texte der Creation-Missionen Zeile für Zeile ("game texts") und die Fraktionen des Spielers aus seinem Grunddatensatz ("player base factions")
 
 Davor 0.3.7:
