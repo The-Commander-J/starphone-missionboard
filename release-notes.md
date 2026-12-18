@@ -1,5 +1,8 @@
-StarPhone Mission Board 0.3.5 (Prototyp): das Mission Board auf dem StarPhone Pro Max, mit Fraktionen nach Michaels Entwurf (Layout.psd).
+StarPhone Mission Board 0.3.6 (Prototyp): das Mission Board auf dem StarPhone Pro Max, mit Fraktionen nach Michaels Entwurf (Layout.psd).
 
+- Absturz beim Öffnen behoben (seit 0.3.3: die Fraktion aus der Absenderzeile wurde unter einer Sperre gelesen, die dieselbe Sperre noch einmal verlangte)
+
+Davor 0.3.5:
 - Keine Kachel "Alle" mehr in der Fraktionsreihe: ungefiltert ist der Start, eine Fraktion filtert, dieselbe noch einmal hebt den Filter auf
 - Fraktionskacheln in Originalgröße (kleiner nur, wenn alle sechs zugleich da wären)
 - Ausgefilterte Fraktionen halb durchsichtig und entsättigt

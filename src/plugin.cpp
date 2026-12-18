@@ -55,7 +55,7 @@
 
 namespace
 {
-	constexpr const char* kVersion = "0.3.5";
+	constexpr const char* kVersion = "0.3.6";
 	constexpr const char* kAppId = "missionboard";
 	constexpr const char* kIniPath = "Data\\SFSE\\Plugins\\StarPhoneMissionBoard.ini";
 	constexpr const char* kPhoneIni = "Data\\SFSE\\Plugins\\PhoneTest.ini";
@@ -1246,11 +1246,16 @@ namespace
 	{
 		if (g_textBusy.load()) return;
 		const std::string lang = MB::German() ? "de" : "en";
+		// State() is asked before the lock: it reads the texts itself (FactionOf -> GameText), and the lock is not
+		// recursive (0.3.5 crashed here)
+		std::vector<std::uint32_t> open;
+		for (const auto& q : g_candidates)
+			if ((q.id >> 24) == 0 && State(q) != 2) open.push_back(q.id);
 		std::set<std::uint32_t> want;
 		{
 			std::lock_guard lk(g_textLock);
-			for (const auto& q : g_candidates)
-				if ((q.id >> 24) == 0 && !g_textAsked.count(q.id) && State(q) != 2) want.insert(q.id & 0x00FFFFFF);
+			for (auto id : open)
+				if (!g_textAsked.count(id)) want.insert(id & 0x00FFFFFF);
 			if (want.empty() && g_stringsLang == lang) return;
 			for (auto id : want) g_textAsked.insert(id);
 		}
