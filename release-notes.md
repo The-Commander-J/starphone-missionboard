@@ -1,5 +1,8 @@
-StarPhone Mission Board 0.3.7 (Prototyp): das Mission Board auf dem StarPhone Pro Max, mit Fraktionen nach Michaels Entwurf (Layout.psd).
+StarPhone Mission Board 0.3.8 (Prototyp): das Mission Board auf dem StarPhone Pro Max, mit Fraktionen nach Michaels Entwurf (Layout.psd).
 
+- Diagnose im Log: Texte der Creation-Missionen Zeile für Zeile ("game texts") und die Fraktionen des Spielers aus seinem Grunddatensatz ("player base factions")
+
+Davor 0.3.7:
 - Texte und Detailzeilen auch für Missionen aus Bethesdas Creations (z. B. die Elite-Kopfgelder der Trackers Alliance aus SFBGS003.esm); bisher nur aus Starfield.esm. Im Log unter "game texts" steht, was gefunden wurde
 
 Davor 0.3.6:

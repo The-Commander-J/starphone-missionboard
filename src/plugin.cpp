@@ -55,7 +55,7 @@
 
 namespace
 {
-	constexpr const char* kVersion = "0.3.7";
+	constexpr const char* kVersion = "0.3.8";
 	constexpr const char* kAppId = "missionboard";
 	constexpr const char* kIniPath = "Data\\SFSE\\Plugins\\StarPhoneMissionBoard.ini";
 	constexpr const char* kPhoneIni = "Data\\SFSE\\Plugins\\PhoneTest.ini";
@@ -959,6 +959,25 @@ namespace
 		}
 		auto* player = RE::PlayerCharacter::GetSingleton();
 		if (!player) return;
+		// once: the factions the player's base record has from the start, with their ranks (Ryujin: the game says
+		// "member" although Michael never joined)
+		static bool baseLogged = false;
+		if (!baseLogged) {
+			baseLogged = true;
+			std::string list;
+			auto        read = [&]() {
+                if (auto* npc = player->GetNPC())
+                    for (const auto& fr : npc->factions) {
+                        const auto id = fr.faction ? fr.faction->GetFormID() : 0u;
+                        std::string name;
+                        for (const auto& [ed, form] : factions)
+                            if (form == fr.faction) name = ed;
+                        list += std::format(" {:08X}{}{}={}", id, name.empty() ? "" : ":", name, int(fr.rank));
+                    }
+			};
+			Guard("base factions", read);
+			REX::INFO("player base factions:{}", list.empty() ? " none" : list);
+		}
 		static std::string last;
 		std::string        log;
 		for (int f = 1; f < 7; ++f) {
@@ -1326,6 +1345,20 @@ namespace
 				for (auto& [id, t] : ids) g_textIds[id] = std::move(t);
 				for (auto& [id, t] : dlcIds) g_dlcTextIds[id] = std::move(t);
 				for (auto& [pl, st] : dlcStrings) g_dlcStrings[pl] = std::move(st);
+				for (const auto& [rt, pl] : g_dlcPlugin) {
+					const auto it = g_dlcTextIds.find(rt);
+					const auto st = g_dlcStrings.find(pl);
+					if (it == g_dlcTextIds.end()) {
+						log += std::format("{:08X} ({}): no texts\n", rt, pl);
+						continue;
+					}
+					const auto& t = it->second;
+					auto        get = [&](std::uint32_t a_id) { return st == g_dlcStrings.end() || !a_id ? std::string("-") : "'" + st->second.Get(a_id) + "'"; };
+					log += std::format("{:08X} ({}): summary {:08X} {} | ready stage {} log {:08X} {} | {} detail rows", rt, pl, t.summary, get(t.summary),
+						t.readyStage, t.readyLog, get(t.readyLog), t.details.size());
+					for (const auto& dt : t.details) log += std::format(" [{:08X} {} / {:08X} {}]", dt[0], get(dt[0]), dt[1], get(dt[1]));
+					log += "\n";
+				}
 				if (newLang) g_strings = std::move(strings), g_stringsLang = lang;
 			}
 			REX::INFO("game texts ({}):\n{}", lang, log);
