@@ -55,7 +55,7 @@
 
 namespace
 {
-	constexpr const char* kVersion = "0.3.6";
+	constexpr const char* kVersion = "0.3.7";
 	constexpr const char* kAppId = "missionboard";
 	constexpr const char* kIniPath = "Data\\SFSE\\Plugins\\StarPhoneMissionBoard.ini";
 	constexpr const char* kPhoneIni = "Data\\SFSE\\Plugins\\PhoneTest.ini";
@@ -1242,47 +1242,114 @@ namespace
 	std::atomic<bool>                           g_textBusy{ false };
 	bool                                        g_textLogged = false;
 
+	// texts of missions from Bethesda's own creations (SFBGS003_MB_EliteBounty...: the plugin SFBGS003.esm), per runtime form ID
+	std::map<std::uint32_t, MB::QuestTextIds>   g_dlcTextIds;
+	std::map<std::string, MB::StringTables>     g_dlcStrings;  // per plugin name (lower case), in g_stringsLang
+	std::map<std::uint32_t, std::string>        g_dlcPlugin;   // runtime form ID -> plugin name (lower case)
+
+	// the plugin of a creation's mission from its editor ID ("SFBGS003_MB_..." -> "sfbgs003"); empty if none
+	std::string DlcPlugin(const Quest& q)
+	{
+		const auto l = Lower(q.edid);
+		if (l.rfind("sfbgs", 0) != 0) return {};
+		const auto us = l.find('_');
+		return us == std::string::npos ? std::string() : l.substr(0, us);
+	}
+
 	void EnsureTexts()
 	{
 		if (g_textBusy.load()) return;
 		const std::string lang = MB::German() ? "de" : "en";
 		// State() is asked before the lock: it reads the texts itself (FactionOf -> GameText), and the lock is not
 		// recursive (0.3.5 crashed here)
-		std::vector<std::uint32_t> open;
+		std::vector<const Quest*> open;
 		for (const auto& q : g_candidates)
-			if ((q.id >> 24) == 0 && State(q) != 2) open.push_back(q.id);
-		std::set<std::uint32_t> want;
+			if (((q.id >> 24) == 0 || !DlcPlugin(q).empty()) && State(q) != 2) open.push_back(&q);
+		std::set<std::uint32_t>                                     want;
+		std::map<std::string, std::map<std::uint32_t, std::uint32_t>> dlc;  // plugin -> local ID -> runtime ID
+		bool                                                        newLang = false;
 		{
 			std::lock_guard lk(g_textLock);
-			for (auto id : open)
-				if (!g_textAsked.count(id)) want.insert(id & 0x00FFFFFF);
-			if (want.empty() && g_stringsLang == lang) return;
-			for (auto id : want) g_textAsked.insert(id);
+			for (const auto* q : open) {
+				if (g_textAsked.count(q->id)) continue;
+				g_textAsked.insert(q->id);
+				if ((q->id >> 24) == 0) want.insert(q->id & 0x00FFFFFF);
+				else {
+					// a light (FE) plugin keeps 12 bits of its own, a medium (FD) one 16
+					const std::uint32_t local = (q->id >> 24) == 0xFE ? (q->id & 0xFFF) : (q->id & 0xFFFF);
+					dlc[DlcPlugin(*q)][local] = q->id;
+					g_dlcPlugin[q->id] = DlcPlugin(*q);
+				}
+			}
+			newLang = g_stringsLang != lang;
+			if (want.empty() && dlc.empty() && !newLang) return;
+		}
+		if (newLang) {
+			// all creations' strings again in the new language
+			std::lock_guard lk(g_textLock);
+			for (const auto& [id, pl] : g_dlcPlugin) dlc[pl];
 		}
 		g_textBusy = true;
-		std::thread([want, lang]() {
+		std::thread([want, dlc, lang, newLang]() {
 			std::string                               log;
 			std::map<std::uint32_t, MB::QuestTextIds> ids;
 			if (!want.empty()) MB::ReadQuestTexts("Data\\Starfield.esm", want, ids, log);
 			MB::StringTables strings;
-			bool             newStrings = false;
-			{
-				std::lock_guard lk(g_textLock);
-				newStrings = g_stringsLang != lang;
-			}
-			if (newStrings) {
+			if (newLang) {
 				strings.Load("Data\\Starfield - Localization.ba2", "Data\\Strings", "starfield_" + lang, log);
 				if (!strings.Loaded() && lang != "en") strings.Load("Data\\Starfield - Localization.ba2", "Data\\Strings", "starfield_en", log);
+			}
+			std::map<std::uint32_t, MB::QuestTextIds> dlcIds;
+			std::map<std::string, MB::StringTables>   dlcStrings;
+			for (const auto& [pl, locals] : dlc) {
+				const std::string upper = [&] { std::string u = pl; for (auto& ch : u) ch = char(std::toupper(static_cast<unsigned char>(ch))); return u; }();
+				if (!locals.empty()) {
+					std::set<std::uint32_t>                   l;
+					std::map<std::uint32_t, MB::QuestTextIds> got;
+					for (const auto& [loc, rt] : locals) l.insert(loc);
+					MB::ReadQuestTexts("Data\\" + upper + ".esm", l, got, log);
+					for (auto& [loc, t] : got)
+						if (auto it = locals.find(loc & 0xFFFF); it != locals.end()) dlcIds[it->second] = std::move(t);
+						else if (auto it2 = locals.find(loc & 0xFFF); it2 != locals.end()) dlcIds[it2->second] = std::move(t);
+				}
+				// the creation's strings: in its own archive or loose
+				MB::StringTables st;
+				for (const char* ba2 : { " - Localization.ba2", " - Main.ba2" }) {
+					st.Load("Data\\" + upper + ba2, "Data\\Strings", pl + "_" + lang, log);
+					if (!st.Loaded() && lang != "en") st.Load("Data\\" + upper + ba2, "Data\\Strings", pl + "_en", log);
+					if (st.Loaded()) break;
+				}
+				if (st.Loaded()) dlcStrings[pl] = std::move(st);
 			}
 			{
 				std::lock_guard lk(g_textLock);
 				for (auto& [id, t] : ids) g_textIds[id] = std::move(t);
-				if (newStrings) g_strings = std::move(strings), g_stringsLang = lang;
+				for (auto& [id, t] : dlcIds) g_dlcTextIds[id] = std::move(t);
+				for (auto& [pl, st] : dlcStrings) g_dlcStrings[pl] = std::move(st);
+				if (newLang) g_strings = std::move(strings), g_stringsLang = lang;
 			}
 			REX::INFO("game texts ({}):\n{}", lang, log);
 			g_textBusy = false;
 			if (g_api && HAS(SetTimer)) g_api->SetTimer(g_app, "texts", 10, 0);  // back on the game's thread
 		}).detach();
+	}
+
+	// the text IDs and strings of a mission (Starfield.esm or a creation); false if not known yet (call under g_textLock)
+	bool TextsOf(const Quest& q, const MB::QuestTextIds*& a_ids, const MB::StringTables*& a_strings)
+	{
+		if ((q.id >> 24) == 0) {
+			const auto it = g_textIds.find(q.id & 0x00FFFFFF);
+			if (it == g_textIds.end() || !g_strings.Loaded()) return false;
+			a_ids = &it->second, a_strings = &g_strings;
+			return true;
+		}
+		const auto it = g_dlcTextIds.find(q.id);
+		const auto pl = g_dlcPlugin.find(q.id);
+		if (it == g_dlcTextIds.end() || pl == g_dlcPlugin.end()) return false;
+		const auto st = g_dlcStrings.find(pl->second);
+		if (st == g_dlcStrings.end() || !st->second.Loaded()) return false;
+		a_ids = &it->second, a_strings = &st->second;
+		return true;
 	}
 
 	// a value of the player's ship (actor value by editor ID); -1 if there is no ship or no such value
@@ -1407,11 +1474,12 @@ namespace
 	// the game's board text of a mission (its summary, else the log entry of its ready stage); empty if not known
 	std::string GameText(const Quest& q)
 	{
-		std::lock_guard lk(g_textLock);
-		const auto      it = g_textIds.find(q.id & 0x00FFFFFF);
-		if (it == g_textIds.end() || (q.id >> 24) != 0 || !g_strings.Loaded()) return {};
-		std::string text = it->second.summary ? g_strings.Get(it->second.summary) : "";
-		if (text.empty() && it->second.readyLog) text = g_strings.Get(it->second.readyLog);
+		std::lock_guard          lk(g_textLock);
+		const MB::QuestTextIds*  t0 = nullptr;
+		const MB::StringTables*  st = nullptr;
+		if (!TextsOf(q, t0, st)) return {};
+		std::string text = t0->summary ? st->Get(t0->summary) : "";
+		if (text.empty() && t0->readyLog) text = st->Get(t0->readyLog);
 		if (!g_textLogged) {
 			g_textLogged = true;
 			int n = 0;
@@ -1429,11 +1497,12 @@ namespace
 	std::vector<std::pair<std::string, std::string>> GameDetails(const Quest& q)
 	{
 		std::vector<std::pair<std::string, std::string>> out;
-		std::lock_guard                                  lk(g_textLock);
-		const auto                                       it = g_textIds.find(q.id & 0x00FFFFFF);
-		if (it == g_textIds.end() || (q.id >> 24) != 0 || !g_strings.Loaded()) return out;
-		for (const auto& dt : it->second.details) {
-			const std::string title = g_strings.Get(dt[0]), value = g_strings.Get(dt[1]);
+		std::lock_guard          lk(g_textLock);
+		const MB::QuestTextIds*  t0 = nullptr;
+		const MB::StringTables*  st = nullptr;
+		if (!TextsOf(q, t0, st)) return out;
+		for (const auto& dt : t0->details) {
+			const std::string title = st->Get(dt[0]), value = st->Get(dt[1]);
 			if (title.empty() || value.empty()) continue;
 			out.emplace_back(title, FillTags(q, value));
 		}
