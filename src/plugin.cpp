@@ -55,7 +55,7 @@
 
 namespace
 {
-	constexpr const char* kVersion = "0.3.10";
+	constexpr const char* kVersion = "0.3.11";
 	constexpr const char* kAppId = "missionboard";
 	constexpr const char* kIniPath = "Data\\SFSE\\Plugins\\StarPhoneMissionBoard.ini";
 	constexpr const char* kPhoneIni = "Data\\SFSE\\Plugins\\PhoneTest.ini";
@@ -99,8 +99,8 @@ namespace
 			{ "crimson fleet" }, { "tracker" }, { "constellation" } };
 		std::vector<std::string> memberTags[7] = { {}, { "ucsysdeffaction", "ucvanguardfaction", "playervanguardfaction" },
 			{ "freestarrangerfaction" }, { "ryujinindustriesfaction" }, { "crimefactioncrimsonfleet", "groupfactioncrimsonfleet" }, {}, {} };
-		// and the first quest of the faction's own quest line: a member only once it has started (stage > 0). The game
-		// also puts the player into factions for other reasons (Ryujin without its quest line: Michael)
+		// and the quest that makes the player a member: done (started, and no longer among the phone's active quests).
+		// The game's faction check alone flips with the place (Ryujin, then Freestar without their quest lines: Michael)
 		std::vector<std::string> memberQuests[7] = { {}, { "uc01" }, { "fc01" }, { "ri01" }, { "cf01" }, {}, {} };
 		bool                     requireMember = true;
 	} g_config;
@@ -170,7 +170,7 @@ namespace
 		  << "members_cf=CrimeFactionCrimsonFleet, GroupFactionCrimsonFleet\n"
 		  << "members_ta=\n"
 		  << "members_co=\n"
-		  << "; and the quest line: a member only once one of these quests has started (editor IDs; empty: no condition)\n"
+		  << "; and the quest that makes one a member: done (started, not active any more; editor IDs; empty: no condition)\n"
 		  << "questline_uc=UC01\n"
 		  << "questline_fc=FC01\n"
 		  << "questline_ry=RI01\n"
@@ -1006,20 +1006,21 @@ namespace
 				if (yes) in = true, names += (names.empty() ? "" : ",") + ed;
 			}
 			// no faction found to ask: the missions stay (a mod or another game version may name them otherwise)
-			// the quest line: one of its quests started (missing in this game: no condition)
+			// the joining quest done: started and not active any more (the phone's list not here yet: not a member yet)
 			std::string qlog;
-			bool        started = g_config.memberQuests[f].empty();
+			bool        done = g_config.memberQuests[f].empty();
 			int         found = 0;
 			for (const auto& want : g_config.memberQuests[f])
 				for (const auto& q : g_quests)
 					if (Lower(q.edid) == want) {
 						++found;
-						started = started || q.stage > 0;
-						qlog += std::format(" {} stage {}{}", q.edid, q.stage, q.running() ? " RUN" : "");
+						const bool active = g_playerQuests.count(q.id) != 0;
+						done = done || (q.stage > 0 && !active && !g_playerQuests.empty());
+						qlog += std::format(" {} stage {}{}", q.edid, q.stage, active ? " active" : g_playerQuests.empty() ? " (no quest list yet)" : "");
 					}
-			if (!g_config.memberQuests[f].empty() && found == 0) started = true, qlog = " quest line not found";
+			if (!g_config.memberQuests[f].empty() && found == 0) done = true, qlog = " quest line not found";
 			if (!qlog.empty()) names += (names.empty() ? "" : ";") + qlog;
-			g_member[f] = !g_config.requireMember || known == 0 || (in && started);
+			g_member[f] = !g_config.requireMember || known == 0 || (in && done);
 			log += std::format(" {}={}({} of {}{}{})", f, int(g_member[f]), int(in), known, names.empty() ? "" : ": ", names);
 		}
 		if (log != last) last = log, REX::INFO("membership:{}", log);
@@ -1848,7 +1849,7 @@ namespace
 		}
 		case STARPHONE_EVENT_FETCH:
 			if (target == "quests") {
-				if (a_ev->value == 1) ReadPlayerQuests(text);
+				if (a_ev->value == 1) ReadPlayerQuests(text), ReadMembership();  // membership needs the active quests
 				else REX::WARN("phone quests failed: {}", text);
 				LogCandidates();
 				Redraw();

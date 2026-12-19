@@ -1,5 +1,8 @@
-StarPhone Mission Board 0.3.10 (Prototyp): das Mission Board auf dem StarPhone Pro Max, mit Fraktionen nach Michaels Entwurf (Layout.psd).
+StarPhone Mission Board 0.3.11 (Prototyp): das Mission Board auf dem StarPhone Pro Max, mit Fraktionen nach Michaels Entwurf (Layout.psd).
 
+- Mitglied nur, wenn die Beitrittsquest abgeschlossen ist (begonnen und nicht mehr unter den aktiven Quests des Handys); die Fraktionsabfrage des Spiels wechselt je nach Ort (Freestar bei laufendem "Deputized")
+
+Davor 0.3.10:
 - Kein Ruckeln mehr beim Blättern: ein Tastendruck zeichnet nur neu, statt Missionen, Schiff und Texte jedes Mal neu einzulesen (das Zeichnen selbst dauert etwa 5 ms)
 
 Davor 0.3.9:
