@@ -120,5 +120,16 @@ int main(int argc, char** argv)
 	r.Draw(fd, 636, 566);
 	r.Key(1, a), r.Key(4, a), r.Key(4, a), r.Key(4, a), r.Key(4, a), r.Key(5, a), r.Key(1, a);
 	Shot(r, fd, 636, 566, dir + "/15-cursor-reihe.png");
+	// how long one picture takes while moving through a list
+	{
+		Board t;
+		t.Draw(fd, 636, 566);
+		t.Key(5, a);
+		Shot(t, fd, 636, 566, dir + "/16-liste.png");
+		const auto t0 = std::chrono::steady_clock::now();
+		for (int k = 0; k < 20; ++k) t.Key(k % 10 < 5 ? 2 : 1, a), t.Draw(fd, 636, 566);
+		const auto ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 20;
+		std::printf("one picture in a list: %.1f ms\n", ms);
+	}
 	return 0;
 }

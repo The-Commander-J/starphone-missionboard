@@ -1,5 +1,8 @@
-StarPhone Mission Board 0.3.9 (Prototyp): das Mission Board auf dem StarPhone Pro Max, mit Fraktionen nach Michaels Entwurf (Layout.psd).
+StarPhone Mission Board 0.3.10 (Prototyp): das Mission Board auf dem StarPhone Pro Max, mit Fraktionen nach Michaels Entwurf (Layout.psd).
 
+- Kein Ruckeln mehr beim Blättern: ein Tastendruck zeichnet nur neu, statt Missionen, Schiff und Texte jedes Mal neu einzulesen (das Zeichnen selbst dauert etwa 5 ms)
+
+Davor 0.3.9:
 - Mitglied einer Fraktion nur, wenn das Spiel es sagt und ihre Questreihe begonnen hat (UC01, FC01, RI01, CF01; INI: questline_xx). Das Spiel nimmt den Spieler auch aus anderen Gründen in Fraktionen auf (Ryujin ohne Questreihe)
 
 Davor 0.3.8:

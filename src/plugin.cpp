@@ -55,7 +55,7 @@
 
 namespace
 {
-	constexpr const char* kVersion = "0.3.9";
+	constexpr const char* kVersion = "0.3.10";
 	constexpr const char* kAppId = "missionboard";
 	constexpr const char* kIniPath = "Data\\SFSE\\Plugins\\StarPhoneMissionBoard.ini";
 	constexpr const char* kPhoneIni = "Data\\SFSE\\Plugins\\PhoneTest.ini";
@@ -1843,7 +1843,7 @@ namespace
 				g_dumpNext = true;
 				Refresh();
 				if (HAS(Notify)) g_api->Notify(g_app, "Mission Board", MB::Tr("Raw data is in the log.", "Rohdaten stehen im Log."));
-			} else if (used) Redraw();
+			} else if (used) Redraw(act.type == MB::Action::kAccept);  // moving around changes no data: no new scan (0.3.9 stuttered)
 			return used ? 1 : 0;
 		}
 		case STARPHONE_EVENT_FETCH:
