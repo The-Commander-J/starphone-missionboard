@@ -1,5 +1,8 @@
-StarPhone Mission Board 0.3.11 (Prototyp): das Mission Board auf dem StarPhone Pro Max, mit Fraktionen nach Michaels Entwurf (Layout.psd).
+StarPhone Mission Board 0.3.12 (Prototyp): das Mission Board auf dem StarPhone Pro Max, mit Fraktionen nach Michaels Entwurf (Layout.psd).
 
+- Fraktionsmissionen wieder mit Namen und Texten: die Mitgliedschaft steht erst fest, wenn die Questliste des Handys da ist; Namen und Texte werden danach für die nun sichtbaren Missionen nachgeholt (0.3.11 zeigte [PrimaryRef] und keinen Text)
+
+Davor 0.3.11:
 - Mitglied nur, wenn die Beitrittsquest abgeschlossen ist (begonnen und nicht mehr unter den aktiven Quests des Handys); die Fraktionsabfrage des Spiels wechselt je nach Ort (Freestar bei laufendem "Deputized")
 
 Davor 0.3.10:

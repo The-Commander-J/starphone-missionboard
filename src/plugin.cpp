@@ -55,7 +55,7 @@
 
 namespace
 {
-	constexpr const char* kVersion = "0.3.11";
+	constexpr const char* kVersion = "0.3.12";
 	constexpr const char* kAppId = "missionboard";
 	constexpr const char* kIniPath = "Data\\SFSE\\Plugins\\StarPhoneMissionBoard.ini";
 	constexpr const char* kPhoneIni = "Data\\SFSE\\Plugins\\PhoneTest.ini";
@@ -1114,9 +1114,12 @@ namespace
 			const int st = State(q);
 			if (st == 2) continue;
 			if (!asked++) {
+				// a batch still on its way (asked a moment ago) keeps its text: only a new start clears it
+				if (NowMs() > g_lateUntil.load()) {
+					std::lock_guard lk(g_lateLock);
+					g_late.clear();
+				}
 				g_lateUntil = NowMs() + 4000;
-				std::lock_guard lk(g_lateLock);
-				g_late.clear();
 			}
 			g_sqvAsked.insert(q.id);
 			RunConsole(std::format("sqv {:08X}", q.id));
@@ -1849,7 +1852,14 @@ namespace
 		}
 		case STARPHONE_EVENT_FETCH:
 			if (target == "quests") {
-				if (a_ev->value == 1) ReadPlayerQuests(text), ReadMembership();  // membership needs the active quests
+				if (a_ev->value == 1) {
+					// membership needs the active quests; missions that only now count need their names and texts
+					// (0.3.11: UC missions without either)
+					ReadPlayerQuests(text);
+					ReadMembership();
+					RequestNames();
+					EnsureTexts();
+				}
 				else REX::WARN("phone quests failed: {}", text);
 				LogCandidates();
 				Redraw();
@@ -1868,7 +1878,7 @@ namespace
 				}();
 				Redraw(false);
 			}
-			if (target == "texts") Redraw();
+			if (target == "texts") EnsureTexts(), Redraw();  // missions that came while the texts were read get theirs now
 			if (target == "names1" || target == "names2") {
 				ParseLate();
 				Redraw();
