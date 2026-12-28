@@ -67,6 +67,7 @@ int main()
 	if (!phone) return std::printf("no PhoneTest.dll\n"), 1;
 	const auto hook = reinterpret_cast<void (*)(HWND, float, float, float)>(GetProcAddress(phone, "FakeHook"));
 	const auto mode = reinterpret_cast<void (*)(int)>(GetProcAddress(phone, "FakeMode"));
+	const auto flags = reinterpret_cast<int (*)()>(GetProcAddress(phone, "FakeFlags"));
 	const auto put = reinterpret_cast<void (*)(float, float)>(GetProcAddress(phone, "FakePut"));
 	g_frame = reinterpret_cast<void (*)(float*, float*)>(GetProcAddress(phone, "FakeFrame"));
 
@@ -141,10 +142,11 @@ int main()
 	Frames(2);
 	Sleep(500);
 	PhoneMouse::KeyCause(false, x, y);
-	const int seen = g_wheel;
 	Send(MOUSEEVENTF_WHEEL, 0, 0, -120);
 	Frames(4);
-	if (g_wheel == seen) std::printf("no wheel in this session\n");
+	// (not every session has the wheel as raw input)
+	std::printf("     wheel: %d messages, buttons and wheels as raw input %x\n", g_wheel, flags());
+	if (!(flags() & RI_MOUSE_WHEEL)) std::printf("no wheel as raw input in this session\n");
 	else Check(PhoneMouse::KeyCause(false, x, y) == PhoneMouse::Cause::kMouse && PhoneMouse::Prompts(), "the wheel");
 	std::printf("%d failed\n", g_bad);
 	std::fflush(stdout);
