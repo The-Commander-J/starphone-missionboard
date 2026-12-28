@@ -320,6 +320,8 @@ namespace MB
 		m_row = std::clamp(m_row, 0, std::max(0, m_rowCount - 1));
 		m_selId = rows.empty() ? 0 : rows[m_row]->id;
 		m_selState = rows.empty() ? -1 : rows[m_row]->state;
+		m_rowInfo.clear();
+		for (const auto* r : rows) m_rowInfo.emplace_back(r->id, r->state);
 		if (m_selState != 0) m_focus = 0;
 	}
 
@@ -411,6 +413,80 @@ namespace MB
 		}
 	}
 
+	// ---- mouse ----
+
+	bool Board::SetMouse(bool a_on)
+	{
+		const bool change = m_mouse != a_on;
+		m_mouse = a_on;
+		return change;
+	}
+
+	bool Board::Point(float a_x, float a_y)
+	{
+		const int at = m_targets.At(a_x, a_y);
+		if (at == m_hover) return false;
+		m_hover = at;
+		Action none;
+		return PointAt(at, false, none);
+	}
+
+	bool Board::Click(float a_x, float a_y, Action& a_action, bool& a_back)
+	{
+		using PM = PhoneMouse::Targets;
+		a_action = {};
+		const int at = m_targets.At(a_x, a_y);
+		a_back = at == PM::kBack;
+		if (at == PM::kNone || at == PM::kIdle || at == PM::kEscape || at == PM::kBack) return false;
+		if (at == PM::kLeft || at == PM::kRight) return Key(at == PM::kLeft ? 3 : 4, a_action);
+		if (at == PM::kEnter || PointAt(at, true, a_action)) return Key(5, a_action);
+		return true;
+	}
+
+	// As in the phone's own apps: the cursor passing over a tile or a row selects it, over a tab or a value it does nothing; a
+	// click takes it at once. True: selected (a click goes on with Enter).
+	bool Board::PointAt(int a_id, bool a_click, Action& a_action)
+	{
+		const auto in = [&](int a_first, int a_n) { return a_id >= a_first && a_id < a_first + a_n; };
+		if (m_view == 0) {
+			if (in(kTargetFaction, int(m_rowFactions.size()))) {
+				m_inRow = true, m_frow = a_id - kTargetFaction;
+				return true;
+			}
+			if (!in(kTargetTile, 6)) return false;
+			m_inRow = false, m_tile = a_id - kTargetTile;
+			return true;
+		}
+		if (m_view == 2) {
+			if (in(kTargetValue, 20)) {
+				const int row = (a_id - kTargetValue) / 10, value = (a_id - kTargetValue) % 10;
+				m_opt = row;
+				if (!a_click) return true;
+				if (value != int(row == 0 ? g_german : g_debug)) a_action = { row == 0 ? Action::kLanguage : Action::kDebug, uint32_t(value) };
+				return false;
+			}
+			if (!in(kTargetOption, 3)) return false;
+			m_opt = a_id - kTargetOption;
+			return true;
+		}
+		if (in(kTargetTab, m_tabCount)) {
+			if (a_click && m_tab != a_id - kTargetTab) m_tab = a_id - kTargetTab, m_row = 0, m_scroll = 0, m_focus = 0;
+			return false;
+		}
+		if (a_id == kTargetAccept) {
+			if (!a_click || m_selState != 0) return false;
+			m_focus = 1;
+			return true;
+		}
+		if (!in(kTargetRow, int(m_rowInfo.size()))) return false;
+		// a mission that was clicked stays while the way leads to its button
+		if (m_focus == 1 && !a_click) return false;
+		m_focus = 0;
+		m_row = a_id - kTargetRow;
+		m_selId = m_rowInfo[std::size_t(m_row)].first, m_selState = m_rowInfo[std::size_t(m_row)].second;
+		return true;
+	}
+
 	void Board::DrawHeader(Canvas& c, float s, const BoardData& d, const std::string& a_title, const std::string& a_count)
 	{
 		const int pad = int(30 * s), W = c.W();
@@ -447,8 +523,10 @@ namespace MB
 
 	// the key bar as the phone draws its own (StarPhone Pro Max prompts, the geometry Fleet Link took over): a rule,
 	// then framed keys with their labels from the right
-	void Board::DrawFoot(Canvas& c, float, const std::string& a_left, const std::vector<std::pair<std::string, std::string>>& a_keys)
+	void Board::DrawFoot(Canvas& c, float, const std::string& a_left, const std::vector<std::pair<std::string, std::string>>& a_prompts)
 	{
+		auto a_keys = a_prompts;
+		for (auto& [key, label] : a_keys) key = PhoneMouse::PromptName(key, m_mouse, g_german);
 		const int   W = c.W(), H = m_h;
 		const float ref = W > H ? std::min(float(H) * 1.07f, float(W) * 737.0f / 775.0f) : float(std::min(W, H));
 		const float gs = ref / 737.0f;
@@ -486,6 +564,7 @@ namespace MB
 			const int kw = keyW(it->first, pf);
 			x -= kw + int(pf * 0.4f);
 			c.Frame(x, by, kw, boxH, 2, kText);
+			PhoneMouse::AddPrompt(m_targets, it->first, x, by, kw, kw + int(pf * 0.4f) + c.TextWidth(it->second, pf), boxH);
 			const auto arrows = arrowsOf(it->first);
 			if (arrows.empty()) c.Text(x + int(pf * 0.4f), by + int(pf * 0.28f), it->first, pf * 0.85f, kText);
 			else {
@@ -527,6 +606,7 @@ namespace MB
 		for (int i = 0; i < rowN && i < 7; ++i) {
 			const int   f = m_rowFactions[i];
 			const int   fx = X(30.0f + 97.0f * k * float(i));
+			m_targets.Add(kTargetFaction + i, fx, fy, fw, fh);
 			// filtered out: half transparent and less colourful
 			const bool  off = m_filter > 0 && f != m_filter;
 			const float a = off ? 0.5f : 0.96f;
@@ -546,6 +626,7 @@ namespace MB
 		for (int i = 0; i < 6; ++i) {
 			const int  x = X(31.0f + 194.0f * float(i % 3)), y = X(i < 3 ? 180.0f : 338.0f), th = top + bot;
 			const int  catI = kTileCat[i];
+			m_targets.Add(kTargetTile + i, x, y, tw, th);
 			const int  n = catI == kAll ? board : catI == kAccepted ? accepted : cat[catI];
 			const int  nl = catI == kAll ? later : catI == kAccepted ? 0 : catLater[catI];
 			const bool act = !m_inRow && m_tile == i, acc = catI == kAccepted, empty = n == 0 && nl == 0;
@@ -595,6 +676,7 @@ namespace MB
 		if (m_inRow && m_frow < rowN)
 			keys.push_back({ "Enter", (m_rowFactions[m_frow] == 0 || m_filter == m_rowFactions[m_frow]) ? Tr("Show all", "Alle zeigen") : Tr("Filter", "Filtern") });
 		else keys.push_back({ "Enter", Tr("Open", "Öffnen") });
+		keys.push_back({ Tr("Backspace", "Rücktaste"), Tr("Back", "Zurück") });
 		DrawFoot(c, s, m_inRow && m_frow < rowN ? FactionName(m_rowFactions[m_frow]) : "", keys);
 	}
 
@@ -612,6 +694,7 @@ namespace MB
 			const std::string label = std::format("{} {}", tabs[i].name, tabs[i].n);
 			const int         w = c.TextWidth(label, 11 * s) + int(18 * s), h = int(22 * s);
 			if (tx + w > W - pad) break;
+			m_targets.Add(kTargetTab + i, tx, ty - int(4 * s), w + int(6 * s), h + int(8 * s));
 			if (i == m_tab) c.Fill(tx, ty, w, h, kAmber);
 			c.Frame(tx, ty, w, h, std::max(1, int(s)), i == m_tab ? kAmber : kRule);
 			c.Text(tx + int(9 * s), ty + int(4 * s), label, 11 * s, i == m_tab ? kDark : kMuted);
@@ -631,6 +714,7 @@ namespace MB
 			const Mission& m = *rows[i];
 			const int      y = ly + (i - m_scroll) * (rh + rg);
 			const bool     sel = i == m_row, later = m.state == 3;
+			m_targets.Add(kTargetRow + i, lx, y, lw, rh + rg);
 			c.Fill(lx, y, lw, rh, sel ? kRowSel : kRow, 0.85f);
 			c.Fill(lx, y, int(4 * s), rh, KindColor(m));
 			if (sel) c.Frame(lx - int(2 * s), y - int(2 * s), lw + int(4 * s), rh + int(4 * s), std::max(2, int(2 * s)), m_focus == 0 ? kSel : kFaint);
@@ -716,6 +800,7 @@ namespace MB
 			std::string label = m.state == 0 ? Tr("Accept", "Annehmen") : m.state == 3 ? Tr("Accept at the pick up location", "Annehmen am Abholort") : Tr("Accepted", "Angenommen");
 			const int   bw = std::min(iw, c.TextWidth(label, 12 * s) + int(20 * s));
 			const bool  focus = m_focus == 1 && m.state == 0;
+			if (m.state == 0) m_targets.Add(kTargetAccept, ix, by, bw, bh);
 			c.Fill(ix, by, bw, bh, focus ? kGreenDark : kButton);
 			c.Frame(ix, by, bw, bh, std::max(1, int(s)), focus ? kGreenLine : kButtonLine);
 			if (focus) c.Frame(ix - int(3 * s), by - int(3 * s), bw + int(6 * s), bh + int(6 * s), std::max(2, int(2 * s)), kSel);
@@ -723,12 +808,12 @@ namespace MB
 		}
 
 		std::vector<std::pair<std::string, std::string>> keys;
-		if (m_focus == 1) keys = { { "Enter", Tr("Accept", "Annehmen") }, { Tr("Back", "Zurück"), Tr("Cancel", "Abbrechen") } };
+		if (m_focus == 1) keys = { { "Enter", Tr("Accept", "Annehmen") }, { Tr("Backspace", "Rücktaste"), Tr("Cancel", "Abbrechen") } };
 		else {
 			if (tabs.size() > 1) keys.push_back({ "←→", "Filter" });
 			keys.push_back({ "↑↓", "Mission" });
 			if (m_selState == 0) keys.push_back({ "Enter", Tr("Accept", "Annehmen") });
-			keys.push_back({ Tr("Back", "Zurück"), Tr("Overview", "Übersicht") });
+			keys.push_back({ Tr("Backspace", "Rücktaste"), Tr("Overview", "Übersicht") });
 		}
 		DrawFoot(c, s, "", keys);
 	}
@@ -740,6 +825,7 @@ namespace MB
 		int       y = int(86 * s);
 		for (int i = 0; i < 3; ++i) {
 			const bool sel = m_opt == i;
+			m_targets.Add(kTargetOption + i, pad, y, W - 2 * pad, rh + int(10 * s));
 			c.Fill(pad, y, W - 2 * pad, rh, sel ? kRowSel : kRow, 0.9f);
 			if (sel) c.Frame(pad - int(2 * s), y - int(2 * s), W - 2 * pad + int(4 * s), rh + int(4 * s), std::max(2, int(2 * s)), kSel);
 			if (i == 0) {
@@ -752,6 +838,7 @@ namespace MB
 					const bool  on = (k == 1) == g_german;
 					const int   w = c.TextWidth(label, 12 * s) + int(20 * s), h = int(26 * s);
 					x -= w;
+					m_targets.Add(kTargetValue + i * 10 + k, x, y, w, rh);
 					if (on) c.Fill(x, y + (rh - h) / 2, w, h, kAmber);
 					c.Frame(x, y + (rh - h) / 2, w, h, std::max(1, int(s)), on ? kAmber : kRule);
 					c.Text(x + int(10 * s), y + (rh - h) / 2 + int(6 * s), label, 12 * s, on ? kDark : kMuted);
@@ -766,6 +853,7 @@ namespace MB
 					const bool  on = (k == 1) == g_debug;
 					const int   w = c.TextWidth(label, 12 * s) + int(20 * s), h = int(26 * s);
 					x -= w;
+					m_targets.Add(kTargetValue + i * 10 + k, x, y, w, rh);
 					if (on) c.Fill(x, y + (rh - h) / 2, w, h, kAmber);
 					c.Frame(x, y + (rh - h) / 2, w, h, std::max(1, int(s)), on ? kAmber : kRule);
 					c.Text(x + int(10 * s), y + (rh - h) / 2 + int(6 * s), label, 12 * s, on ? kDark : kMuted);
@@ -778,8 +866,8 @@ namespace MB
 			y += rh + int(10 * s);
 		}
 		c.Text(pad, y + int(4 * s), Tr("Prototype ", "Prototyp ") + d.version, 10 * s, kFaint);
-		DrawFoot(c, s, "", m_opt <= 1 ? std::vector<std::pair<std::string, std::string>>{ { "←→", Tr("Change", "Ändern") }, { Tr("Back", "Zurück"), Tr("Overview", "Übersicht") } }
-		                               : std::vector<std::pair<std::string, std::string>>{ { "Enter", Tr("Write", "Schreiben") }, { Tr("Back", "Zurück"), Tr("Overview", "Übersicht") } });
+		DrawFoot(c, s, "", m_opt <= 1 ? std::vector<std::pair<std::string, std::string>>{ { "←→", Tr("Change", "Ändern") }, { Tr("Backspace", "Rücktaste"), Tr("Overview", "Übersicht") } }
+		                               : std::vector<std::pair<std::string, std::string>>{ { "Enter", Tr("Write", "Schreiben") }, { Tr("Backspace", "Rücktaste"), Tr("Overview", "Übersicht") } });
 	}
 
 	void Board::StartOpen()
@@ -820,6 +908,7 @@ namespace MB
 		Image bg;
 		if (m_anim == 1) bg = c.Pixels();
 		if (m_view == 1) Clamp(d);
+		m_targets.Clear();
 		if (m_view == 0) DrawHome(c, s, d);
 		else if (m_view == 2) DrawOptions(c, s, d);
 		else DrawCategory(c, s, d);

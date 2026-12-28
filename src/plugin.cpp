@@ -26,6 +26,7 @@
 
 #include "StarPhoneAPI.h"
 #include "core/board.h"
+#include "win/phonemouse.h"
 #include "core/gamefiles.h"
 
 #include <nlohmann/json.hpp>
@@ -55,7 +56,7 @@
 
 namespace
 {
-	constexpr const char* kVersion = "0.3.12";
+	constexpr const char* kVersion = "0.4.0";
 	constexpr const char* kAppId = "missionboard";
 	constexpr const char* kIniPath = "Data\\SFSE\\Plugins\\StarPhoneMissionBoard.ini";
 	constexpr const char* kPhoneIni = "Data\\SFSE\\Plugins\\PhoneTest.ini";
@@ -1809,12 +1810,37 @@ namespace
 			REX::INFO("after accept {:08X} '{}': stage {} running {} in quest log {}", q->id, q->edid, q->stage, int(q->running()), int(InLog(*q)));
 	}
 
+	// whether the prompts name the mouse buttons or the keys (g_lock held)
+	void TellMouse()
+	{
+		if (g_board.SetMouse(PhoneMouse::Prompts()) && g_pageShown) Redraw(false);
+	}
+
+	// once a frame, on the game thread: where the phone's cursor is on the page
+	void OnFrame()
+	{
+		PhoneMouse::Frame();
+		if (!g_api->IsShown(g_app)) return;
+		float           x = 0, y = 0;
+		const bool      moved = PhoneMouse::Moved(x, y);
+		std::lock_guard lk(g_lock);
+		TellMouse();
+		if (moved && g_pageShown && g_board.Point(x, y)) Redraw(false);
+	}
+
 	int32_t OnEvent(void*, const StarPhoneEvent* a_ev)
 	{
 		if (!a_ev) return 0;
 		const std::string target = a_ev->target ? a_ev->target : "";
 		const std::string text = (a_ev->size >= offsetof(StarPhoneEvent, text) + sizeof(const char*) && a_ev->text) ? a_ev->text : "";
+		float             x = 0, y = 0;
+		bool              click = false;
+		if (a_ev->type == STARPHONE_EVENT_PHONE && a_ev->value == 1) PhoneMouse::PhoneOut();
+		else if (a_ev->type == STARPHONE_EVENT_OPEN) PhoneMouse::Opened(kPhoneIni);
+		else if (a_ev->type == STARPHONE_EVENT_CLOSE) PhoneMouse::Closed();
+		else if (a_ev->type == STARPHONE_EVENT_KEY) click = PhoneMouse::KeyCause(a_ev->key == STARPHONE_KEY_ENTER, x, y) == PhoneMouse::Cause::kClick;
 		std::lock_guard lk(g_lock);
+		TellMouse();
 		switch (a_ev->type) {
 		case STARPHONE_EVENT_OPEN:
 			g_pageShown = false;
@@ -1830,7 +1856,9 @@ namespace
 			break;
 		case STARPHONE_EVENT_KEY: {
 			MB::Action act;
-			const bool used = g_board.Key(a_ev->key, act);
+			bool       back = false;
+			const bool used = click ? g_board.Click(x, y, act, back) : g_board.Key(a_ev->key, act);
+			if (back) PhoneMouse::Back();
 			if (act.type == MB::Action::kAccept) Accept(act.id, false);
 			if (act.type == MB::Action::kLanguage) {
 				MB::SetGerman(act.id == 1);
@@ -1941,6 +1969,8 @@ namespace
 			char dbg[8] = {};
 			if (g_api->StoreGet(g_app, STARPHONE_STORE_GLOBAL, "debug", dbg, sizeof(dbg)) > 0) MB::SetDebug(std::string_view(dbg) == "1");
 		}
+		PhoneMouse::Install([](const std::string& a) { REX::INFO("{}", a); });
+		if (const auto* tasks = SFSE::GetTaskInterface()) tasks->AddPermanentTask(OnFrame);
 		std::lock_guard lk(g_lock);
 		json page = { { "id", "start" }, { "title", "Mission Board" }, { "blocks", json::array({ { { "p", "Loading..." } } }) } };
 		g_api->SetPage(g_app, page.dump().c_str());

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "core/canvas.h"
+#include "core/pointer.h"
 
 #include <cstdint>
 #include <utility>
@@ -61,6 +62,24 @@ namespace MB
 		// page leaves the app)
 		bool Key(int a_key, Action& a_action);
 
+		// the mouse, on the picture drawn last. Point: the cursor moved there; true: the page looks different now.
+		// Click: like Key. a_back: the prompt of Back was clicked, which the caller sends as the right mouse button
+		bool Point(float a_x, float a_y);
+		bool Click(float a_x, float a_y, Action& a_action, bool& a_back);
+		bool SetMouse(bool a_on);  // the prompts name the mouse buttons; true: that is a change
+		const PhoneMouse::Targets& Targets() const { return m_targets; }
+
+		enum Target
+		{
+			kTargetFaction = 100,  // + place in the row
+			kTargetTile = 200,     // + tile
+			kTargetTab = 300,      // + filter tab
+			kTargetAccept = 400,
+			kTargetOption = 500,   // + row
+			kTargetValue = 600,    // + row * 10 + value (language: 1 German, test info: 1 on)
+			kTargetRow = 1000,     // + mission of the list
+		};
+
 		// the page as a picture of a_w x a_h
 		Image Draw(const BoardData& a_data, int a_w, int a_h);
 
@@ -113,5 +132,12 @@ namespace MB
 		int      m_rowCount = 0, m_tabCount = 1;
 		uint32_t m_selId = 0;
 		int      m_selState = -1;
+		std::vector<std::pair<uint32_t, int>> m_rowInfo;  // id and state of every mission in the list
+
+		bool PointAt(int a_id, bool a_click, Action& a_action);
+
+		PhoneMouse::Targets m_targets;
+		int                 m_hover = PhoneMouse::Targets::kNone;
+		bool                m_mouse = false;
 	};
 }

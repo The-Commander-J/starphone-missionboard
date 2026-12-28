@@ -1,5 +1,9 @@
-StarPhone Mission Board 0.3.12 (Prototyp): das Mission Board auf dem StarPhone Pro Max, mit Fraktionen nach Michaels Entwurf (Layout.psd).
+StarPhone Mission Board 0.4.0 (Prototyp): das Mission Board auf dem StarPhone Pro Max, mit Fraktionen nach Michaels Entwurf (Layout.psd).
 
+- Maussteuerung wie im StarPhone: Der Zeiger wählt Kacheln, Fraktionen und Missionen, ein Klick öffnet sie; Filter, Annehmen, Optionen und die Hinweise am unteren Rand lassen sich anklicken
+- Die Hinweise am unteren Rand heißen wie beim StarPhone (Rücktaste statt Zurück), auch auf der Startseite
+
+Davor 0.3.12:
 - Fraktionsmissionen wieder mit Namen und Texten: die Mitgliedschaft steht erst fest, wenn die Questliste des Handys da ist; Namen und Texte werden danach für die nun sichtbaren Missionen nachgeholt (0.3.11 zeigte [PrimaryRef] und keinen Text)
 
 Davor 0.3.11:

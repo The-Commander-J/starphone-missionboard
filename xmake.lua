@@ -2,7 +2,7 @@
 includes("lib/commonlibsf")
 
 set_project("StarPhoneMissionBoard")
-set_version("0.3.12")
+set_version("0.4.0")
 set_languages("c++23")
 set_warnings("allextra")
 
@@ -21,7 +21,7 @@ target("StarPhoneMissionBoard")
         author = "The-Commander-J",
         description = "Mission boards for StarPhone Pro Max"
     })
-    add_files("src/plugin.cpp", core_files)
+    add_files("src/plugin.cpp", "src/win/phonemouse.cpp", core_files)
     add_includedirs("src", "include")
     add_packages("stb", "nlohmann_json", "zlib")
     add_syslinks("user32")
@@ -35,4 +35,20 @@ target("BoardTest")
     add_files("test/board_test.cpp", core_files)
     add_includedirs("src")
     add_packages("stb", "zlib")
+    add_cxflags("/utf-8")
+
+-- MouseTest: src/win/phonemouse.cpp with real raw input against a stand-in for PhoneTest.dll
+target("PhoneTest")
+    set_kind("shared")
+    set_default(false)
+    add_files("test/fakephone.cpp")
+    add_syslinks("user32")
+
+target("MouseTest")
+    set_kind("binary")
+    set_default(false)
+    add_deps("PhoneTest", { inherit = false })
+    add_files("test/mouse_test.cpp", "src/win/phonemouse.cpp")
+    add_includedirs("src")
+    add_syslinks("user32")
     add_cxflags("/utf-8")

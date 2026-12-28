@@ -28,6 +28,15 @@ jobs:
       - name: build
         run: xmake build -y -vD StarPhoneMissionBoard
 
+      - name: mouse test
+        shell: pwsh
+        run: |
+          xmake build -y MouseTest
+          $exe = Get-ChildItem build -Recurse -Filter MouseTest.exe | Select-Object -First 1
+          Set-Location $exe.DirectoryName
+          & $exe.FullName
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - name: package
         shell: pwsh
         run: |

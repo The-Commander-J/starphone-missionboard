@@ -131,5 +131,47 @@ int main(int argc, char** argv)
 		const auto ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 20;
 		std::printf("one picture in a list: %.1f ms\n", ms);
 	}
+	// the mouse: the cursor over a target, and a click there
+	{
+		Board      m;
+		int        failed = 0;
+		const auto check = [&](bool a_ok, const char* a_what) {
+			if (!a_ok) ++failed, std::printf("FAILED mouse: %s\n", a_what);
+		};
+		const auto point = [&](int a_id, bool a_click) {
+			float x = 0, y = 0;
+			bool  back = false;
+			a = {};
+			if (!m.Targets().Middle(a_id, x, y)) return false;
+			m.Point(x, y);
+			if (a_click) m.Click(x, y, a, back);
+			m.Draw(fd, 636, 566);
+			return true;
+		};
+		using PM = PhoneMouse::Targets;
+		float x = 0, y = 0;
+		bool  back = false;
+		m.Draw(fd, 636, 566);
+		check(m.SetMouse(true) && !m.SetMouse(true), "prompts");
+		check(point(Board::kTargetTile, false) && m.AtHome(), "over a tile");
+		Shot(m, fd, 636, 566, dir + "/17-maus-start.png");
+		check(point(Board::kTargetFaction + 1, true) && m.AtHome() && point(Board::kTargetFaction + 1, true), "a faction and off again");
+		check(point(Board::kTargetTile, true) && !m.AtHome() && !m.Targets().Middle(Board::kTargetTile, x, y), "open a tile");
+		check(point(Board::kTargetRow + 1, false) && a.type == Action::kNone, "over a mission");
+		check(point(Board::kTargetRow + 2, true) && a.type == Action::kNone, "choose a mission");
+		check(point(Board::kTargetRow, false), "over another one: the chosen one stays");
+		Shot(m, fd, 636, 566, dir + "/18-maus-liste.png");
+		check(point(Board::kTargetAccept, true) && a.type == Action::kAccept, "accept");
+		const auto chosen = a.id;
+		check(point(Board::kTargetRow, false) && point(Board::kTargetAccept, true) && a.type == Action::kAccept && a.id != chosen, "accept another one");
+		check(m.Targets().Middle(PM::kBack, x, y) && !m.Click(x, y, a, back) && back, "the prompt of Back");
+		check(!m.Click(3, 300, a, back) && !back, "a click on nothing");
+		m.Options();
+		m.Draw(fd, 636, 566);
+		check(point(Board::kTargetValue + 1, true) && a.type == Action::kNone && point(Board::kTargetValue, true) && a.type == Action::kLanguage && a.id == 0, "language");
+		check(point(Board::kTargetOption + 1, true) && a.type == Action::kDebug, "a row of the options");
+		std::printf("mouse: %d failed\n", failed);
+		if (failed) return 1;
+	}
 	return 0;
 }
